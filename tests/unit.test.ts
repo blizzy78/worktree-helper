@@ -1,10 +1,16 @@
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { formatConfigProperties, normalizeConfigKey } from '../src/config.js'
+import { formatMergedBranchStatuses } from '../src/merged.js'
+import {
+  cleanupRegisteredTempPathsSync,
+  registerTempPathForCleanup,
+  unregisterTempPathForCleanup,
+} from '../src/temp-paths.js'
 import { createWorktree, formatWorktreeList, parseWorktreeList } from '../src/worktrees.js'
 import { initializeRepositoryScript } from './helpers.js'
 
@@ -83,6 +89,69 @@ describe('core helpers', () => {
     ])
 
     expect(output).toBe('main\t/tmp/repo\n(detached)\t/tmp/detached\tdetached,prunable')
+  })
+
+  it('formats merged branch statuses with colors', () => {
+    const output = formatMergedBranchStatuses([
+      { branch: 'main', kind: 'exact' },
+      { branch: 'release', kind: 'merged-with-changes' },
+      { branch: 'topic', kind: 'partial-or-none' },
+    ])
+
+    expect(output).toBe(
+      '\u001B[32mmain\texact\u001B[0m\n\u001B[38;5;214mrelease\tmerged with changes\u001B[0m\n\u001B[31mtopic\tpartial or none\u001B[0m',
+    )
+  })
+
+  it('cleans registered temp directories synchronously', () => {
+    const tempDirectory = mkdtempSync('/tmp/worktree-helper-temp-')
+    registerTempPathForCleanup(tempDirectory)
+
+    cleanupRegisteredTempPathsSync()
+
+    expect(existsSync(tempDirectory)).toBe(false)
+  })
+
+  it('cleans registered temp files synchronously', () => {
+    const tempDirectory = mkdtempSync('/tmp/worktree-helper-temp-')
+    const tempFile = path.join(tempDirectory, 'temp.txt')
+    writeFileSync(tempFile, 'temp', 'utf8')
+
+    registerTempPathForCleanup(tempFile)
+
+    cleanupRegisteredTempPathsSync()
+
+    expect(existsSync(tempFile)).toBe(false)
+    expect(existsSync(tempDirectory)).toBe(true)
+    rmSync(tempDirectory, { force: true, recursive: true })
+  })
+
+  it('does not remove unregistered temp directories during cleanup', () => {
+    const tempDirectory = mkdtempSync('/tmp/worktree-helper-temp-')
+    registerTempPathForCleanup(tempDirectory)
+    unregisterTempPathForCleanup(tempDirectory)
+
+    cleanupRegisteredTempPathsSync()
+
+    expect(existsSync(tempDirectory)).toBe(true)
+    rmSync(tempDirectory, { force: true, recursive: true })
+  })
+
+  it('cleans registered temp paths on SIGINT', () => {
+    const tempDirectory = mkdtempSync('/tmp/worktree-helper-temp-')
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number | string | null) => {
+      throw new Error(`process.exit:${code ?? ''}`)
+    }) as never)
+
+    registerTempPathForCleanup(tempDirectory)
+
+    try {
+      expect(() => process.emit('SIGINT', 'SIGINT')).toThrow('process.exit:130')
+      expect(existsSync(tempDirectory)).toBe(false)
+    } finally {
+      exitSpy.mockRestore()
+      cleanupRegisteredTempPathsSync()
+    }
   })
 
   it('restores process cwd after running post-create hooks', async () => {

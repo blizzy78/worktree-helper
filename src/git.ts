@@ -6,18 +6,20 @@ import type { CommandResult } from './types.js'
 export interface RunGitOptions {
   allowFailure?: boolean
   cwd?: string
+  env?: NodeJS.ProcessEnv
 }
 
 export interface RunShellCommandOptions {
   allowFailure?: boolean
   cwd?: string
+  env?: NodeJS.ProcessEnv
   mirrorOutput?: boolean
 }
 
 export const DEFAULT_WORKTREES_DIR = '..'
 
 export async function runGit(args: string[], options: RunGitOptions = {}): Promise<CommandResult> {
-  const result = await runCommand('git', args, { cwd: options.cwd })
+  const result = await runCommand('git', args, { cwd: options.cwd, env: options.env })
 
   if (!options.allowFailure && result.exitCode !== 0) {
     throw new UserError(formatGitError(args, result))
@@ -29,6 +31,7 @@ export async function runGit(args: string[], options: RunGitOptions = {}): Promi
 export async function runBashCommand(command: string, options: RunShellCommandOptions = {}): Promise<CommandResult> {
   const result = await runCommand('bash', ['-lc', command], {
     cwd: options.cwd,
+    env: options.env,
     mirrorOutput: options.mirrorOutput,
   })
 
@@ -78,10 +81,11 @@ function formatShellError(command: string, result: CommandResult): string {
 async function runCommand(
   command: string,
   args: string[],
-  options: { cwd?: string; mirrorOutput?: boolean } = {},
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; mirrorOutput?: boolean } = {},
 ): Promise<CommandResult> {
   const child = spawn(command, args, {
     cwd: options.cwd,
+    env: options.env,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
 
