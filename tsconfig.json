@@ -6,11 +6,12 @@
     "lib": ["ES2022"],
     "module": "NodeNext",
     "moduleDetection": "force",
+    "noEmit": true,
     "noImplicitOverride": true,
     "noUncheckedIndexedAccess": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
-    "sourceMap": true,
+    "sourceMap": false,
     "strict": true,
     "types": ["node", "vitest/globals"],
     "verbatimModuleSyntax": true

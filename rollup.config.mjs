@@ -14,7 +14,7 @@ export default defineConfig({
 		banner: '#!/usr/bin/env node',
 		file: 'dist/worktree-helper.js',
 		format: 'esm',
-		sourcemap: true,
+		sourcemap: false,
 	},
 	external(id) {
 		return externalModules.has(id)
