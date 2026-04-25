@@ -1,0 +1,116 @@
+import { spawn } from 'node:child_process'
+
+import { UserError } from './errors.js'
+import type { CommandResult } from './types.js'
+
+export interface RunGitOptions {
+  allowFailure?: boolean
+  cwd?: string
+}
+
+export interface RunShellCommandOptions {
+  allowFailure?: boolean
+  cwd?: string
+  mirrorOutput?: boolean
+}
+
+export const DEFAULT_WORKTREES_DIR = '..'
+
+export async function runGit(args: string[], options: RunGitOptions = {}): Promise<CommandResult> {
+  const result = await runCommand('git', args, { cwd: options.cwd })
+
+  if (!options.allowFailure && result.exitCode !== 0) {
+    throw new UserError(formatGitError(args, result))
+  }
+
+  return result
+}
+
+export async function runBashCommand(command: string, options: RunShellCommandOptions = {}): Promise<CommandResult> {
+  const result = await runCommand('bash', ['-lc', command], {
+    cwd: options.cwd,
+    mirrorOutput: options.mirrorOutput,
+  })
+
+  if (!options.allowFailure && result.exitCode !== 0) {
+    throw new UserError(formatShellError(command, result))
+  }
+
+  return result
+}
+
+export async function ensureBranchNameIsValid(branch: string, cwd?: string): Promise<void> {
+  const result = await runGit(['check-ref-format', '--branch', branch], {
+    allowFailure: true,
+    cwd,
+  })
+
+  if (result.exitCode !== 0) {
+    throw new UserError(`invalid branch name: ${branch}`)
+  }
+}
+
+export async function getCurrentWorktreeRoot(cwd?: string): Promise<string> {
+  const result = await runGit(['rev-parse', '--show-toplevel'], { cwd })
+  return result.stdout.trim()
+}
+
+function formatGitError(args: string[], result: CommandResult): string {
+  const message = result.stderr.trim() || result.stdout.trim()
+
+  if (message.length > 0) {
+    return message
+  }
+
+  return `git ${args.join(' ')} failed with exit code ${result.exitCode}`
+}
+
+function formatShellError(command: string, result: CommandResult): string {
+  const message = result.stderr.trim() || result.stdout.trim()
+
+  if (message.length > 0) {
+    return message
+  }
+
+  return `bash -lc ${JSON.stringify(command)} failed with exit code ${result.exitCode}`
+}
+
+async function runCommand(
+  command: string,
+  args: string[],
+  options: { cwd?: string; mirrorOutput?: boolean } = {},
+): Promise<CommandResult> {
+  const child = spawn(command, args, {
+    cwd: options.cwd,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+
+  let stdout = ''
+  let stderr = ''
+
+  child.stdout.setEncoding('utf8')
+  child.stderr.setEncoding('utf8')
+
+  child.stdout.on('data', (chunk: string) => {
+    stdout += chunk
+
+    if (options.mirrorOutput) {
+      process.stdout.write(chunk)
+    }
+  })
+
+  child.stderr.on('data', (chunk: string) => {
+    stderr += chunk
+
+    if (options.mirrorOutput) {
+      process.stderr.write(chunk)
+    }
+  })
+
+  const exitCode = await new Promise<number>((resolve, reject) => {
+    child.on('error', reject)
+    child.on('close', (code) => resolve(code ?? 1))
+  })
+
+  return { exitCode, stderr, stdout }
+}
