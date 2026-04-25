@@ -46,10 +46,6 @@ export async function getConfigValues(key: string, cwd?: string): Promise<string
     return values
   }
 
-  if (normalizedKey === 'wth.worktrees.dir') {
-    return [DEFAULT_WORKTREES_DIR]
-  }
-
   throw new UserError(`configuration property is not set: ${normalizedKey}`)
 }
 
@@ -84,8 +80,8 @@ export async function removeConfigValue(key: string, cwd?: string): Promise<void
 }
 
 export async function getWorktreesDirectory(cwd?: string): Promise<string> {
-  const values = await getConfigValues('wth.worktrees.dir', cwd)
-  return values[0] ?? DEFAULT_WORKTREES_DIR
+  const values = await readConfiguredValues('wth.worktrees.dir', cwd)
+  return values?.[0] ?? DEFAULT_WORKTREES_DIR
 }
 
 export async function getCopyIncludePatterns(cwd?: string): Promise<string[]> {

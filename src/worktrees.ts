@@ -299,23 +299,17 @@ async function runPostCreateHooks(targetPath: string, commands: string[]): Promi
     return
   }
 
-  const originalCwd = process.cwd()
   process.stdout.write('Running post-create hooks\n')
 
-  process.chdir(targetPath)
+  for (const command of commands) {
+    const result = await runBashCommand(command, {
+      allowFailure: true,
+      cwd: targetPath,
+      mirrorOutput: true,
+    })
 
-  try {
-    for (const command of commands) {
-      const result = await runBashCommand(command, {
-        allowFailure: true,
-        mirrorOutput: true,
-      })
-
-      if (result.exitCode !== 0) {
-        throw new UserError(`post-create hook failed with exit code ${result.exitCode}: ${command}`)
-      }
+    if (result.exitCode !== 0) {
+      throw new UserError(`post-create hook failed with exit code ${result.exitCode}: ${command}`)
     }
-  } finally {
-    process.chdir(originalCwd)
   }
 }

@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { formatConfigProperties, normalizeConfigKey } from '../src/config.js'
+import { formatConfigProperties, getConfigValues, getWorktreesDirectory, normalizeConfigKey } from '../src/config.js'
 import { formatMergedBranchStatuses } from '../src/merged.js'
 import {
   cleanupRegisteredTempPathsSync,
@@ -30,6 +30,76 @@ describe('core helpers', () => {
     expect(formatConfigProperties()).toContain(
       'hook.post-create\tyes\tCommands to run from the new worktree after creation and configured copies complete.',
     )
+  })
+
+  it('throws for unset config keys without implicit defaults', async () => {
+    const testRoot = mkdtempSync('/tmp/worktree-helper-test-')
+    const homePath = path.join(testRoot, 'home')
+    const xdgPath = path.join(testRoot, 'xdg')
+    const repoPath = path.join(testRoot, 'repo')
+
+    mkdirSync(homePath, { recursive: true })
+    mkdirSync(xdgPath, { recursive: true })
+
+    try {
+      const setupResult = spawnSync('bash', ['-lc', initializeRepositoryScript()], {
+        cwd: testRoot,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GIT_CONFIG_NOSYSTEM: '1',
+          HOME: homePath,
+          WTH_TEST_ROOT: testRoot,
+          XDG_CONFIG_HOME: xdgPath,
+        },
+      })
+
+      expect(setupResult.status).toBe(0)
+      await expect(getConfigValues('worktrees.dir', repoPath)).rejects.toThrow(
+        'configuration property is not set: wth.worktrees.dir',
+      )
+    } finally {
+      rmSync(testRoot, {
+        force: true,
+        maxRetries: 3,
+        recursive: true,
+        retryDelay: 100,
+      })
+    }
+  })
+
+  it('applies worktrees directory default only in getWorktreesDirectory', async () => {
+    const testRoot = mkdtempSync('/tmp/worktree-helper-test-')
+    const homePath = path.join(testRoot, 'home')
+    const xdgPath = path.join(testRoot, 'xdg')
+    const repoPath = path.join(testRoot, 'repo')
+
+    mkdirSync(homePath, { recursive: true })
+    mkdirSync(xdgPath, { recursive: true })
+
+    try {
+      const setupResult = spawnSync('bash', ['-lc', initializeRepositoryScript()], {
+        cwd: testRoot,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GIT_CONFIG_NOSYSTEM: '1',
+          HOME: homePath,
+          WTH_TEST_ROOT: testRoot,
+          XDG_CONFIG_HOME: xdgPath,
+        },
+      })
+
+      expect(setupResult.status).toBe(0)
+      await expect(getWorktreesDirectory(repoPath)).resolves.toBe('..')
+    } finally {
+      rmSync(testRoot, {
+        force: true,
+        maxRetries: 3,
+        recursive: true,
+        retryDelay: 100,
+      })
+    }
   })
 
   it('parses git worktree porcelain output', () => {
