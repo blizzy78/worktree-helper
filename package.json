@@ -12,13 +12,11 @@
     "dist"
   ],
   "scripts": {
-    "build": "rollup -c && shx chmod +x dist/worktree-helper.js",
-    "format": "prettier --check .",
-    "format:write": "prettier --write .",
-    "lint": "eslint .",
+    "build": "rollup -c",
+    "postbuild": "shx chmod +x dist/worktree-helper.js",
+    "lint": "eslint . && tsc --noEmit",
     "pretest": "pnpm build",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run"
   },
   "dependencies": {
     "commander": "^14.0.3",

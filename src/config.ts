@@ -7,7 +7,7 @@ export interface ConfigPropertyDefinition {
   purpose: string
 }
 
-const CONFIG_PROPERTIES: ConfigPropertyDefinition[] = [
+const CONFIG_PROPERTIES = [
   {
     key: 'copy.exclude',
     multiValued: true,
@@ -28,17 +28,17 @@ const CONFIG_PROPERTIES: ConfigPropertyDefinition[] = [
     multiValued: false,
     purpose: 'Directory, absolute or relative to the current worktree root, where new worktrees are created.',
   },
-]
+] satisfies ConfigPropertyDefinition[]
 
 export function normalizeConfigKey(key: string): string {
   return key.startsWith('wth.') ? key : `wth.${key}`
 }
 
-export function formatConfigProperties(): string {
+export function formatConfigProperties() {
   return ['key\tmulti-valued\tpurpose', ...CONFIG_PROPERTIES.map(formatConfigProperty)].join('\n')
 }
 
-export async function getConfigValues(key: string, cwd?: string): Promise<string[]> {
+export async function getConfigValues(key: string, cwd?: string) {
   const normalizedKey = normalizeConfigKey(key)
   const values = await readConfiguredValues(normalizedKey, cwd)
 
@@ -49,17 +49,17 @@ export async function getConfigValues(key: string, cwd?: string): Promise<string
   throw new UserError(`configuration property is not set: ${normalizedKey}`)
 }
 
-export async function setConfigValue(key: string, value: string, cwd?: string): Promise<void> {
+export async function setConfigValue(key: string, value: string, cwd?: string) {
   const normalizedKey = normalizeConfigKey(key)
   await runGit(['config', '--local', '--replace-all', normalizedKey, value], { cwd })
 }
 
-export async function addConfigValue(key: string, value: string, cwd?: string): Promise<void> {
+export async function addConfigValue(key: string, value: string, cwd?: string) {
   const normalizedKey = normalizeConfigKey(key)
   await runGit(['config', '--local', '--add', normalizedKey, value], { cwd })
 }
 
-export async function removeConfigValue(key: string, cwd?: string): Promise<void> {
+export async function removeConfigValue(key: string, cwd?: string) {
   const normalizedKey = normalizeConfigKey(key)
   const result = await runGit(['config', '--local', '--unset-all', normalizedKey], {
     allowFailure: true,
@@ -79,34 +79,34 @@ export async function removeConfigValue(key: string, cwd?: string): Promise<void
   )
 }
 
-export async function getWorktreesDirectory(cwd?: string): Promise<string> {
+export async function getWorktreesDirectory(cwd?: string) {
   const values = await readConfiguredValues('wth.worktrees.dir', cwd)
   return values?.[0] ?? DEFAULT_WORKTREES_DIR
 }
 
-export async function getCopyIncludePatterns(cwd?: string): Promise<string[]> {
+export async function getCopyIncludePatterns(cwd?: string) {
   return getOptionalConfigValues('wth.copy.include', cwd)
 }
 
-export async function getCopyExcludePatterns(cwd?: string): Promise<string[]> {
+export async function getCopyExcludePatterns(cwd?: string) {
   return getOptionalConfigValues('wth.copy.exclude', cwd)
 }
 
-export async function getPostCreateHooks(cwd?: string): Promise<string[]> {
+export async function getPostCreateHooks(cwd?: string) {
   return getOptionalConfigValues('wth.hook.post-create', cwd)
 }
 
-function formatConfigProperty(property: ConfigPropertyDefinition): string {
+function formatConfigProperty(property: ConfigPropertyDefinition) {
   return [property.key, property.multiValued ? 'yes' : 'no', property.purpose].join('\t')
 }
 
-async function getOptionalConfigValues(key: string, cwd?: string): Promise<string[]> {
+async function getOptionalConfigValues(key: string, cwd?: string) {
   const normalizedKey = normalizeConfigKey(key)
   const values = await readConfiguredValues(normalizedKey, cwd)
   return values ?? []
 }
 
-async function readConfiguredValues(normalizedKey: string, cwd?: string): Promise<string[] | null> {
+async function readConfiguredValues(normalizedKey: string, cwd?: string) {
   const result = await runGit(['config', '--local', '--get-all', normalizedKey], {
     allowFailure: true,
     cwd,
@@ -119,7 +119,7 @@ async function readConfiguredValues(normalizedKey: string, cwd?: string): Promis
   return null
 }
 
-function splitConfigValues(stdout: string): string[] {
+function splitConfigValues(stdout: string) {
   return stdout
     .split(/\r?\n/)
     .map((value) => value.trimEnd())

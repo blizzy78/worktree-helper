@@ -15,7 +15,7 @@ interface RunScriptOptions {
 
 const cliPath = fileURLToPath(new URL('../dist/worktree-helper.js', import.meta.url))
 
-export function initializeRepositoryScript(extra = ''): string {
+export function initializeRepositoryScript(extra = '') {
   return [
     'mkdir -p "$WTH_TEST_ROOT/repo"',
     'cd "$WTH_TEST_ROOT/repo"',
@@ -31,7 +31,7 @@ export function initializeRepositoryScript(extra = ''): string {
     .join('\n')
 }
 
-export function runInTempDir(script: string, options: RunScriptOptions = {}): ScriptResult {
+export function runInTempDir(script: string, options: RunScriptOptions = {}) {
   const testRoot = mkdtempSync('/tmp/worktree-helper-test-')
   const strictPrefix = options.strict === false ? '' : 'set -euo pipefail\n'
   const fullScript = [strictPrefix, 'export WTH_CLI="$WTH_CLI_PATH"', script].join('\n')
@@ -65,7 +65,7 @@ export function runInTempDir(script: string, options: RunScriptOptions = {}): Sc
   }
 }
 
-function normalizeSpawnResult(result: SpawnSyncReturns<string>): ScriptResult {
+function normalizeSpawnResult(result: SpawnSyncReturns<string>) {
   return {
     status: result.status,
     stderr: result.stderr,

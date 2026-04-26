@@ -10,12 +10,12 @@ import type { WorktreeInfo } from './types.js'
 
 const INTERNAL_COPY_EXCLUDES = ['.git', '.git/**']
 
-export async function listWorktrees(cwd?: string): Promise<WorktreeInfo[]> {
+export async function listWorktrees(cwd?: string) {
   const result = await runGit(['worktree', 'list', '--porcelain', '-z'], { cwd })
   return parseWorktreeList(result.stdout)
 }
 
-export async function createWorktree(branch: string, from: string | undefined, cwd?: string): Promise<string> {
+export async function createWorktree(branch: string, from: string | undefined, cwd?: string) {
   await ensureBranchNameIsValid(branch, cwd)
 
   const [targetPath, sourceRoot, includePatterns, excludePatterns, postCreateHooks] = await Promise.all([
@@ -40,7 +40,7 @@ export async function createWorktree(branch: string, from: string | undefined, c
   return targetPath
 }
 
-export async function removeWorktree(branch: string, force = false, cwd?: string): Promise<string> {
+export async function removeWorktree(branch: string, force = false, cwd?: string) {
   const worktrees = await listWorktrees(cwd)
   const target = worktrees.find((worktree) => worktree.branch === branch)
 
@@ -50,7 +50,7 @@ export async function removeWorktree(branch: string, force = false, cwd?: string
 
   const mainWorktree = worktrees[0]
 
-  if (mainWorktree && mainWorktree.path === target.path) {
+  if (mainWorktree?.path === target.path) {
     throw new UserError('cannot remove the main worktree')
   }
 
@@ -73,11 +73,11 @@ export async function removeWorktree(branch: string, force = false, cwd?: string
   return target.path
 }
 
-export async function deleteBranch(branch: string, force = false, cwd?: string): Promise<void> {
+export async function deleteBranch(branch: string, force = false, cwd?: string) {
   await runGit(['branch', force ? '-D' : '-d', branch], { cwd })
 }
 
-export function formatWorktreeList(worktrees: WorktreeInfo[]): string {
+export function formatWorktreeList(worktrees: WorktreeInfo[]) {
   return worktrees
     .map((worktree) => {
       const flags = [
@@ -85,7 +85,7 @@ export function formatWorktreeList(worktrees: WorktreeInfo[]): string {
         worktree.bare ? 'bare' : null,
         worktree.locked ? 'locked' : null,
         worktree.prunable ? 'prunable' : null,
-      ].filter((value): value is string => value !== null)
+      ].filter((value) => value !== null)
 
       const values = [worktree.branch ?? '(detached)', worktree.path]
 
@@ -98,13 +98,13 @@ export function formatWorktreeList(worktrees: WorktreeInfo[]): string {
     .join('\n')
 }
 
-export async function resolveWorktreePath(branch: string, cwd?: string): Promise<string> {
+export async function resolveWorktreePath(branch: string, cwd?: string) {
   const [rootPath, configuredDirectory] = await Promise.all([getCurrentWorktreeRoot(cwd), getWorktreesDirectory(cwd)])
 
   return path.resolve(rootPath, configuredDirectory, branch)
 }
 
-export function parseWorktreeList(output: string): WorktreeInfo[] {
+export function parseWorktreeList(output: string) {
   const worktrees: WorktreeInfo[] = []
   let current: WorktreeInfo | null = null
 
@@ -182,7 +182,7 @@ export function parseWorktreeList(output: string): WorktreeInfo[] {
   return worktrees
 }
 
-function isSameOrNestedPath(candidate: string, root: string): boolean {
+function isSameOrNestedPath(candidate: string, root: string) {
   const relativePath = path.relative(root, candidate)
   return relativePath === '' || (!relativePath.startsWith('..') && !path.isAbsolute(relativePath))
 }
@@ -192,7 +192,7 @@ async function copyConfiguredSources(
   targetRoot: string,
   includePatterns: string[],
   excludePatterns: string[],
-): Promise<void> {
+) {
   if (includePatterns.length === 0) {
     return
   }
@@ -222,11 +222,7 @@ async function copyConfiguredSources(
   }
 }
 
-async function resolveCopySources(
-  sourceRoot: string,
-  includePatterns: string[],
-  excludePatterns: string[],
-): Promise<string[]> {
+async function resolveCopySources(sourceRoot: string, includePatterns: string[], excludePatterns: string[]) {
   const effectiveExcludes = [...INTERNAL_COPY_EXCLUDES, ...excludePatterns]
 
   const matches = await fg(includePatterns, {
@@ -251,7 +247,7 @@ async function resolveCopySources(
   return pruneNestedPaths(normalizedMatches)
 }
 
-function normalizeRelativePath(value: string): string | null {
+function normalizeRelativePath(value: string) {
   const normalizedValue = value.replaceAll('\\', '/').replace(/\/+$/u, '')
 
   if (normalizedValue.length === 0 || normalizedValue === '.') {
@@ -261,7 +257,7 @@ function normalizeRelativePath(value: string): string | null {
   return normalizedValue
 }
 
-function pruneNestedPaths(paths: string[]): string[] {
+function pruneNestedPaths(paths: string[]) {
   const sortedPaths = [...paths].sort(comparePathDepth)
   const keptPaths: string[] = []
 
@@ -276,7 +272,7 @@ function pruneNestedPaths(paths: string[]): string[] {
   return keptPaths
 }
 
-function comparePathDepth(left: string, right: string): number {
+function comparePathDepth(left: string, right: string) {
   const depthDifference = getRelativePathDepth(left) - getRelativePathDepth(right)
 
   if (depthDifference !== 0) {
@@ -286,15 +282,15 @@ function comparePathDepth(left: string, right: string): number {
   return left.localeCompare(right)
 }
 
-function getRelativePathDepth(value: string): number {
+function getRelativePathDepth(value: string) {
   return value.split('/').length
 }
 
-function isSameOrNestedRelativePath(candidate: string, root: string): boolean {
+function isSameOrNestedRelativePath(candidate: string, root: string) {
   return candidate === root || candidate.startsWith(`${root}/`)
 }
 
-async function runPostCreateHooks(targetPath: string, commands: string[]): Promise<void> {
+async function runPostCreateHooks(targetPath: string, commands: string[]) {
   if (commands.length === 0) {
     return
   }

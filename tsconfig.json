@@ -16,5 +16,5 @@
     "types": ["node", "vitest/globals"],
     "verbatimModuleSyntax": true
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "reset.d.ts", "eslint.config.mjs", "rollup.config.mjs"]
+  "include": ["src/**/*.ts", "tests/**/*.ts", "reset.d.ts", "eslint.config.mjs", "prettier.config.js", "rollup.config.mjs"]
 }

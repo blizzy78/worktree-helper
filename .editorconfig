@@ -8,7 +8,7 @@ indent_style = tab
 indent_size = 4
 trim_trailing_whitespace = true
 
-[**/*.{js,ts,tsx,json,css,html,md,yaml,css,code-workspace}]
+[**/*.{js,ts,tsx,json,css,html,md,yaml,css,code-workspace,mjs}]
 indent_style = space
 indent_size = 2
 

@@ -1,25 +1,25 @@
 import { rmSync } from 'node:fs'
 
 const TEMP_PATH_CLEANUP_SIGNALS: NodeJS.Signals[] = ['SIGINT', 'SIGTERM']
-const SIGNAL_EXIT_CODES: Partial<Record<NodeJS.Signals, number>> = {
+const SIGNAL_EXIT_CODES = {
   SIGINT: 130,
   SIGTERM: 143,
-}
+} satisfies Partial<Record<NodeJS.Signals, number>>
 
 const tempPathsToClean = new Set<string>()
 let tempPathCleanupHooksInstalled = false
 
-export function registerTempPathForCleanup(tempPath: string): void {
+export function registerTempPathForCleanup(tempPath: string) {
   tempPathsToClean.add(tempPath)
   installTempPathCleanupHooks()
 }
 
-export function unregisterTempPathForCleanup(tempPath: string): void {
+export function unregisterTempPathForCleanup(tempPath: string) {
   tempPathsToClean.delete(tempPath)
   maybeRemoveTempPathCleanupHooks()
 }
 
-export function cleanupRegisteredTempPathsSync(): void {
+export function cleanupRegisteredTempPathsSync() {
   const tempPaths = [...tempPathsToClean]
 
   for (const tempPath of tempPaths) {
@@ -40,7 +40,7 @@ export function cleanupRegisteredTempPathsSync(): void {
   maybeRemoveTempPathCleanupHooks()
 }
 
-function installTempPathCleanupHooks(): void {
+function installTempPathCleanupHooks() {
   if (tempPathCleanupHooksInstalled) {
     return
   }
@@ -53,7 +53,7 @@ function installTempPathCleanupHooks(): void {
   }
 }
 
-function maybeRemoveTempPathCleanupHooks(): void {
+function maybeRemoveTempPathCleanupHooks() {
   if (!tempPathCleanupHooksInstalled || tempPathsToClean.size > 0) {
     return
   }
@@ -66,7 +66,12 @@ function maybeRemoveTempPathCleanupHooks(): void {
   }
 }
 
-function handleTempPathCleanupSignal(signal: NodeJS.Signals): void {
+function handleTempPathCleanupSignal(signal: NodeJS.Signals) {
   cleanupRegisteredTempPathsSync()
-  process.exit(SIGNAL_EXIT_CODES[signal] ?? 1)
+  process.exit(getSignalExitCode(signal))
+}
+
+function getSignalExitCode(signal: NodeJS.Signals) {
+  const exitCode = (SIGNAL_EXIT_CODES as Partial<Record<NodeJS.Signals, number>>)[signal]
+  return exitCode ?? 1
 }

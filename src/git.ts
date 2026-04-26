@@ -18,7 +18,7 @@ export interface RunShellCommandOptions {
 
 export const DEFAULT_WORKTREES_DIR = '..'
 
-export async function runGit(args: string[], options: RunGitOptions = {}): Promise<CommandResult> {
+export async function runGit(args: string[], options: RunGitOptions = {}) {
   const result = await runCommand('git', args, { cwd: options.cwd, env: options.env })
 
   if (!options.allowFailure && result.exitCode !== 0) {
@@ -28,7 +28,7 @@ export async function runGit(args: string[], options: RunGitOptions = {}): Promi
   return result
 }
 
-export async function runBashCommand(command: string, options: RunShellCommandOptions = {}): Promise<CommandResult> {
+export async function runBashCommand(command: string, options: RunShellCommandOptions = {}) {
   const result = await runCommand('bash', ['-lc', command], {
     cwd: options.cwd,
     env: options.env,
@@ -42,7 +42,7 @@ export async function runBashCommand(command: string, options: RunShellCommandOp
   return result
 }
 
-export async function ensureBranchNameIsValid(branch: string, cwd?: string): Promise<void> {
+export async function ensureBranchNameIsValid(branch: string, cwd?: string) {
   const result = await runGit(['check-ref-format', '--branch', branch], {
     allowFailure: true,
     cwd,
@@ -53,12 +53,12 @@ export async function ensureBranchNameIsValid(branch: string, cwd?: string): Pro
   }
 }
 
-export async function getCurrentWorktreeRoot(cwd?: string): Promise<string> {
+export async function getCurrentWorktreeRoot(cwd?: string) {
   const result = await runGit(['rev-parse', '--show-toplevel'], { cwd })
   return result.stdout.trim()
 }
 
-function formatGitError(args: string[], result: CommandResult): string {
+function formatGitError(args: string[], result: CommandResult) {
   const message = result.stderr.trim() || result.stdout.trim()
 
   if (message.length > 0) {
@@ -68,7 +68,7 @@ function formatGitError(args: string[], result: CommandResult): string {
   return `git ${args.join(' ')} failed with exit code ${result.exitCode}`
 }
 
-function formatShellError(command: string, result: CommandResult): string {
+function formatShellError(command: string, result: CommandResult) {
   const message = result.stderr.trim() || result.stdout.trim()
 
   if (message.length > 0) {
@@ -82,7 +82,7 @@ async function runCommand(
   command: string,
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; mirrorOutput?: boolean } = {},
-): Promise<CommandResult> {
+) {
   const child = spawn(command, args, {
     cwd: options.cwd,
     env: options.env,
@@ -116,5 +116,5 @@ async function runCommand(
     child.on('close', (code) => resolve(code ?? 1))
   })
 
-  return { exitCode, stderr, stdout }
+  return { exitCode, stderr, stdout } satisfies CommandResult
 }

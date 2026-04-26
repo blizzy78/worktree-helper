@@ -14,7 +14,7 @@ import {
 import { createWorktree, formatWorktreeList, parseWorktreeList } from '../src/worktrees.js'
 import { initializeRepositoryScript } from './helpers.js'
 
-describe('core helpers', () => {
+describe('core helpers config behavior', () => {
   it('normalizes config keys into the wth section', () => {
     expect(normalizeConfigKey('worktrees.dir')).toBe('wth.worktrees.dir')
     expect(normalizeConfigKey('wth.reviewers')).toBe('wth.reviewers')
@@ -101,7 +101,9 @@ describe('core helpers', () => {
       })
     }
   })
+})
 
+describe('core helpers worktree formatting', () => {
   it('parses git worktree porcelain output', () => {
     const output = [
       'worktree /tmp/repo',
@@ -172,7 +174,9 @@ describe('core helpers', () => {
       '\u001B[32mmain\texact\u001B[0m\n\u001B[38;5;214mrelease\tmerged with changes\u001B[0m\n\u001B[31mtopic\tpartial or none\u001B[0m',
     )
   })
+})
 
+describe('core helpers temp path cleanup', () => {
   it('cleans registered temp directories synchronously', () => {
     const tempDirectory = mkdtempSync('/tmp/worktree-helper-temp-')
     registerTempPathForCleanup(tempDirectory)
@@ -209,9 +213,9 @@ describe('core helpers', () => {
 
   it('cleans registered temp paths on SIGINT', () => {
     const tempDirectory = mkdtempSync('/tmp/worktree-helper-temp-')
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code?: number | string | null) => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code?: number | string | null) => {
       throw new Error(`process.exit:${code ?? ''}`)
-    }) as never)
+    })
 
     registerTempPathForCleanup(tempDirectory)
 
@@ -223,7 +227,9 @@ describe('core helpers', () => {
       cleanupRegisteredTempPathsSync()
     }
   })
+})
 
+describe('core helpers post-create hooks', () => {
   it('restores process cwd after running post-create hooks', async () => {
     const testRoot = mkdtempSync('/tmp/worktree-helper-test-')
     const homePath = path.join(testRoot, 'home')

@@ -5,7 +5,7 @@ import { UserError } from './errors.js'
 import { formatMergedBranchStatuses, getMergedBranchStatuses } from './merged.js'
 import { createWorktree, deleteBranch, formatWorktreeList, listWorktrees, removeWorktree } from './worktrees.js'
 
-export async function run(argv: string[] = process.argv): Promise<void> {
+export async function run(argv: string[] = process.argv) {
   const program = new Command()
 
   program
@@ -14,6 +14,13 @@ export async function run(argv: string[] = process.argv): Promise<void> {
     .showHelpAfterError()
     .showSuggestionAfterError()
 
+  configureConfigCommands(program)
+  configureWorktreeCommands(program)
+
+  await program.parseAsync(argv)
+}
+
+function configureConfigCommands(program: Command) {
   const configCommand = program.command('config').description('Read and update worktree-helper configuration')
 
   configCommand
@@ -57,7 +64,9 @@ export async function run(argv: string[] = process.argv): Promise<void> {
     .action(() => {
       process.stdout.write(`${formatConfigProperties()}\n`)
     })
+}
 
+function configureWorktreeCommands(program: Command) {
   program
     .command('new')
     .description('Create a new worktree for a branch')
@@ -108,11 +117,9 @@ export async function run(argv: string[] = process.argv): Promise<void> {
 
       process.stdout.write(`Deleted worktree ${removedPath} for branch ${branch}\n`)
     })
-
-  await program.parseAsync(argv)
 }
 
-async function main(): Promise<void> {
+async function main() {
   try {
     await run()
   } catch (error) {
@@ -126,7 +133,7 @@ async function main(): Promise<void> {
   }
 }
 
-function writeLines(values: string[]): void {
+function writeLines(values: string[]) {
   process.stdout.write(`${values.join('\n')}\n`)
 }
 
