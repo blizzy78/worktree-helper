@@ -58,6 +58,32 @@ export async function getCurrentWorktreeRoot(cwd?: string) {
   return result.stdout.trim()
 }
 
+export async function ensureRevisionExists(revision: string, cwd?: string) {
+  const result = await runGit(['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], {
+    allowFailure: true,
+    cwd,
+  })
+
+  if (result.exitCode !== 0) {
+    throw new UserError(`source branch point does not exist: ${revision}`)
+  }
+}
+
+export async function ensureLocalBranchExists(branch: string, cwd?: string) {
+  if (!(await localBranchExists(branch, cwd))) {
+    throw new UserError(`local branch does not exist: ${branch}`)
+  }
+}
+
+export async function localBranchExists(branch: string, cwd?: string) {
+  const result = await runGit(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], {
+    allowFailure: true,
+    cwd,
+  })
+
+  return result.exitCode === 0
+}
+
 function formatGitError(args: string[], result: CommandResult) {
   const message = result.stderr.trim() || result.stdout.trim()
 

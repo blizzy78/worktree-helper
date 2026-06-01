@@ -178,4 +178,18 @@ node "$WTH_CLI" merged missing
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('local branch does not exist: missing')
   })
+
+  it('fails when any requested comparison branch does not exist locally', () => {
+    const result = runInTempDir(
+      `
+${initializeRepositoryScript()}
+git branch existing
+node "$WTH_CLI" merged existing missing
+`,
+      { strict: false },
+    )
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('local branch does not exist: missing')
+  })
 })

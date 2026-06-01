@@ -5,7 +5,15 @@ import path from 'node:path'
 
 import { getCopyExcludePatterns, getCopyIncludePatterns, getPostCreateHooks, getWorktreesDirectory } from './config.js'
 import { UserError } from './errors.js'
-import { ensureBranchNameIsValid, getCurrentWorktreeRoot, runBashCommand, runGit } from './git.js'
+import {
+  ensureBranchNameIsValid,
+  ensureLocalBranchExists,
+  ensureRevisionExists,
+  getCurrentWorktreeRoot,
+  localBranchExists,
+  runBashCommand,
+  runGit,
+} from './git.js'
 import type { WorktreeInfo } from './types.js'
 
 const INTERNAL_COPY_EXCLUDES = ['.git', '.git/**']
@@ -17,6 +25,11 @@ export async function listWorktrees(cwd?: string) {
 
 export async function createWorktree(branch: string, from: string | undefined, cwd?: string) {
   await ensureBranchNameIsValid(branch, cwd)
+  await ensureBranchDoesNotExist(branch, cwd)
+
+  if (from) {
+    await ensureRevisionExists(from, cwd)
+  }
 
   const [targetPath, sourceRoot, includePatterns, excludePatterns, postCreateHooks] = await Promise.all([
     resolveWorktreePath(branch, cwd),
@@ -40,7 +53,15 @@ export async function createWorktree(branch: string, from: string | undefined, c
   return targetPath
 }
 
+async function ensureBranchDoesNotExist(branch: string, cwd?: string) {
+  if (await localBranchExists(branch, cwd)) {
+    throw new UserError(`local branch already exists: ${branch}`)
+  }
+}
+
 export async function removeWorktree(branch: string, force = false, cwd?: string) {
+  await ensureLocalBranchExists(branch, cwd)
+
   const worktrees = await listWorktrees(cwd)
   const target = worktrees.find((worktree) => worktree.branch === branch)
 

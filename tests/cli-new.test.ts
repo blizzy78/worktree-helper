@@ -22,6 +22,25 @@ printf 'SOURCE_HEAD=%s\n' "$(git rev-parse HEAD)"
     expect(worktreeHeadMatch?.[1]).toBe(sourceHeadMatch?.[1])
   })
 
+  it('fails early when branch already exists', () => {
+    const result = runInTempDir(
+      `
+${initializeRepositoryScript(`
+git branch alpha
+`)}
+node "$WTH_CLI" new alpha
+printf 'EXIT_CODE=%s\n' "$?"
+test ! -d "$WTH_TEST_ROOT/alpha"
+`,
+      { strict: false },
+    )
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('EXIT_CODE=1')
+    expect(result.stderr).toContain('local branch already exists: alpha')
+    expect(result.stdout).not.toContain('Created worktree for branch alpha')
+  })
+
   it('does not copy files when no copy.include patterns are configured', () => {
     const result = runInTempDir(`
 ${initializeRepositoryScript(`
@@ -114,6 +133,23 @@ node "$WTH_CLI" new alpha
     expect(result.stdout).toContain('Running post-create hooks')
     expect(result.stdout).toContain('before-fail')
     expect(result.stderr).toContain('post-create hook failed with exit code 7: exit 7')
+  })
+
+  it('fails early when the requested source branch point does not exist', () => {
+    const result = runInTempDir(
+      `
+${initializeRepositoryScript()}
+node "$WTH_CLI" new --from missing-base topic
+printf 'EXIT_CODE=%s\n' "$?"
+test ! -d "$WTH_TEST_ROOT/topic"
+`,
+      { strict: false },
+    )
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('EXIT_CODE=1')
+    expect(result.stderr).toContain('source branch point does not exist: missing-base')
+    expect(result.stdout).not.toContain('Created worktree for branch topic')
   })
 
   it('creates a new worktree from the requested commit-ish', () => {

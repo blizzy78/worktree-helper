@@ -79,7 +79,7 @@ node "$WTH_CLI" rm missing
     )
 
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain('worktree does not exist for branch: missing')
+    expect(result.stderr).toContain('local branch does not exist: missing')
   })
 
   it('force-removes a dirty worktree', () => {
