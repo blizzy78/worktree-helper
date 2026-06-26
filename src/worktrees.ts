@@ -11,9 +11,9 @@ import {
   ensureRevisionExists,
   getCurrentWorktreeRoot,
   localBranchExists,
-  runBashCommand,
   runGit,
 } from './git.js'
+import { runPostCreateHooks } from './hooks.js'
 import type { WorktreeInfo } from './types.js'
 
 const INTERNAL_COPY_EXCLUDES = ['.git', '.git/**']
@@ -309,24 +309,4 @@ function getRelativePathDepth(value: string) {
 
 function isSameOrNestedRelativePath(candidate: string, root: string) {
   return candidate === root || candidate.startsWith(`${root}/`)
-}
-
-async function runPostCreateHooks(targetPath: string, commands: string[]) {
-  if (commands.length === 0) {
-    return
-  }
-
-  process.stdout.write('Running post-create hooks\n')
-
-  for (const command of commands) {
-    const result = await runBashCommand(command, {
-      allowFailure: true,
-      cwd: targetPath,
-      mirrorOutput: true,
-    })
-
-    if (result.exitCode !== 0) {
-      throw new UserError(`post-create hook failed with exit code ${result.exitCode}: ${command}`)
-    }
-  }
 }

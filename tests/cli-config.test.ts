@@ -3,6 +3,15 @@ import { describe, expect, it } from 'vitest'
 import { initializeRepositoryScript, runInTempDir } from './helpers.js'
 
 describe('worktree-helper CLI config command', () => {
+  it('lists recognized configuration properties outside a git repository', () => {
+    const result = runInTempDir(`
+node "$WTH_CLI" config props
+`)
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('hook.post-create\tyes')
+  })
+
   it('fails to read the worktrees directory when it is unset', () => {
     const result = runInTempDir(`
 ${initializeRepositoryScript()}
@@ -11,6 +20,18 @@ node "$WTH_CLI" config get worktrees.dir
 
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('configuration property is not set: wth.worktrees.dir')
+  })
+
+  it('fails repo-scoped config commands outside a git repository', () => {
+    const result = runInTempDir(
+      `
+node "$WTH_CLI" config get worktrees.dir
+`,
+      { strict: false },
+    )
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('current working directory is not inside a git repository')
   })
 
   it('stores and reads multi-valued configuration properties', () => {

@@ -53,6 +53,17 @@ export async function ensureBranchNameIsValid(branch: string, cwd?: string) {
   }
 }
 
+export async function ensureInsideGitRepository(cwd?: string) {
+  const result = await runGit(['rev-parse', '--show-toplevel'], {
+    allowFailure: true,
+    cwd,
+  })
+
+  if (result.exitCode !== 0) {
+    throw new UserError('current working directory is not inside a git repository')
+  }
+}
+
 export async function getCurrentWorktreeRoot(cwd?: string) {
   const result = await runGit(['rev-parse', '--show-toplevel'], { cwd })
   return result.stdout.trim()

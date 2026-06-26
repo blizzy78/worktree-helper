@@ -2,10 +2,14 @@ import { Command } from 'commander'
 
 import { addConfigValue, formatConfigProperties, getConfigValues, removeConfigValue, setConfigValue } from './config.js'
 import { UserError } from './errors.js'
+import { ensureInsideGitRepository } from './git.js'
+import { replayPostCreateHook } from './hooks.js'
 import { formatMergedBranchStatuses, getMergedBranchStatuses } from './merged.js'
 import { createWorktree, deleteBranch, formatWorktreeList, listWorktrees, removeWorktree } from './worktrees.js'
 
 export async function run(argv: string[] = process.argv) {
+  await preflightSubcommandParse(argv)
+
   const program = new Command()
 
   program
@@ -29,7 +33,9 @@ function configureConfigCommands(program: Command) {
     .argument('<key>', 'configuration property name')
     .argument('<value>', 'configuration property value')
     .action(async (key: string, value: string) => {
-      await setConfigValue(key, value)
+      await runRepositoryCommand(async () => {
+        await setConfigValue(key, value)
+      })
     })
 
   configCommand
@@ -37,8 +43,10 @@ function configureConfigCommands(program: Command) {
     .description('Read a repository-scoped configuration value')
     .argument('<key>', 'configuration property name')
     .action(async (key: string) => {
-      const values = await getConfigValues(key)
-      writeLines(values)
+      await runRepositoryCommand(async () => {
+        const values = await getConfigValues(key)
+        writeLines(values)
+      })
     })
 
   configCommand
@@ -47,7 +55,9 @@ function configureConfigCommands(program: Command) {
     .argument('<key>', 'configuration property name')
     .argument('<value>', 'configuration property value')
     .action(async (key: string, value: string) => {
-      await addConfigValue(key, value)
+      await runRepositoryCommand(async () => {
+        await addConfigValue(key, value)
+      })
     })
 
   configCommand
@@ -55,7 +65,9 @@ function configureConfigCommands(program: Command) {
     .description('Unset a repository-scoped configuration property')
     .argument('<key>', 'configuration property name')
     .action(async (key: string) => {
-      await removeConfigValue(key)
+      await runRepositoryCommand(async () => {
+        await removeConfigValue(key)
+      })
     })
 
   configCommand
@@ -67,22 +79,43 @@ function configureConfigCommands(program: Command) {
 }
 
 function configureWorktreeCommands(program: Command) {
+  const runHookCommand = program
+    .command('run-hook')
+    .description('Run a named hook on demand')
+    .hook('preAction', async () => {
+      await ensureInsideGitRepository()
+    })
+
+  runHookCommand
+    .command('post-create')
+    .description('Replay post-create hook commands in a target directory')
+    .argument('<directory>', 'directory to run commands in')
+    .action(async (directory: string) => {
+      await runRepositoryCommand(async () => {
+        await replayPostCreateHook(directory)
+      })
+    })
+
   program
     .command('new')
     .description('Create a new worktree for a branch')
     .argument('<branch>', 'branch to create')
     .option('--from <commit-ish>', 'commit-ish to branch from')
     .action(async (branch: string, options: { from?: string }) => {
-      const worktreePath = await createWorktree(branch, options.from)
-      process.stdout.write(`Created worktree for branch ${branch} in ${worktreePath}\n`)
+      await runRepositoryCommand(async () => {
+        const worktreePath = await createWorktree(branch, options.from)
+        process.stdout.write(`Created worktree for branch ${branch} in ${worktreePath}\n`)
+      })
     })
 
   program
     .command('ls')
     .description('List worktrees in the current repository')
     .action(async () => {
-      const worktrees = await listWorktrees()
-      process.stdout.write(`${formatWorktreeList(worktrees)}\n`)
+      await runRepositoryCommand(async () => {
+        const worktrees = await listWorktrees()
+        process.stdout.write(`${formatWorktreeList(worktrees)}\n`)
+      })
     })
 
   program
@@ -90,14 +123,16 @@ function configureWorktreeCommands(program: Command) {
     .description('Check whether the current worktree branch has been merged into other local branches')
     .argument('[branches...]', 'optional local branches to compare against')
     .action(async (branches: string[]) => {
-      const statuses = await getMergedBranchStatuses(branches)
+      await runRepositoryCommand(async () => {
+        const statuses = await getMergedBranchStatuses(branches)
 
-      if (statuses.length === 0) {
-        process.stdout.write('No other local branches to compare\n')
-        return
-      }
+        if (statuses.length === 0) {
+          process.stdout.write('No other local branches to compare\n')
+          return
+        }
 
-      process.stdout.write(`${formatMergedBranchStatuses(statuses)}\n`)
+        process.stdout.write(`${formatMergedBranchStatuses(statuses)}\n`)
+      })
     })
 
   program
@@ -107,15 +142,17 @@ function configureWorktreeCommands(program: Command) {
     .option('-B, --delete-branch', 'also delete the branch after removing its worktree')
     .option('-f, --force', 'force removal of dirty or locked worktrees')
     .action(async (branch: string, options: { deleteBranch?: boolean; force?: boolean }) => {
-      const removedPath = await removeWorktree(branch, options.force)
+      await runRepositoryCommand(async () => {
+        const removedPath = await removeWorktree(branch, options.force)
 
-      if (options.deleteBranch) {
-        await deleteBranch(branch, options.force)
-        process.stdout.write(`Deleted worktree ${removedPath} and branch ${branch}\n`)
-        return
-      }
+        if (options.deleteBranch) {
+          await deleteBranch(branch, options.force)
+          process.stdout.write(`Deleted worktree ${removedPath} and branch ${branch}\n`)
+          return
+        }
 
-      process.stdout.write(`Deleted worktree ${removedPath} for branch ${branch}\n`)
+        process.stdout.write(`Deleted worktree ${removedPath} for branch ${branch}\n`)
+      })
     })
 }
 
@@ -135,6 +172,19 @@ async function main() {
 
 function writeLines(values: string[]) {
   process.stdout.write(`${values.join('\n')}\n`)
+}
+
+async function runRepositoryCommand(action: () => Promise<void>) {
+  await ensureInsideGitRepository()
+  await action()
+}
+
+async function preflightSubcommandParse(argv: string[]) {
+  if (argv[2] !== 'run-hook') {
+    return
+  }
+
+  await ensureInsideGitRepository()
 }
 
 void main()

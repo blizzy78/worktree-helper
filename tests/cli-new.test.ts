@@ -89,6 +89,16 @@ test "$(readlink "$WTH_TEST_ROOT/alpha/linked-cache")" = cache
 })
 
 describe('worktree-helper CLI new command hooks and revisions', () => {
+  it('does not print a no-op hook message when no post-create hooks are configured', () => {
+    const result = runInTempDir(`
+${initializeRepositoryScript()}
+node "$WTH_CLI" new alpha
+`)
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).not.toContain('No post-create hooks configured')
+  })
+
   it('runs post-create hooks once from the new worktree using bash semantics', () => {
     const result = runInTempDir(`
 ${initializeRepositoryScript()}
