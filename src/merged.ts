@@ -1,27 +1,18 @@
-import fs from 'node:fs/promises'
-import os from 'node:os'
-import path from 'node:path'
-
 import { UserError } from './errors.js'
 import { runGit } from './git.js'
-import { registerTempPathForCleanup, unregisterTempPathForCleanup } from './temp-paths.js'
+import { createMergeClassificationContext } from './merged-classification/context.js'
+import { classifyMergeStatus } from './merged-classification/orchestrator.js'
+import type { MergedStatusKind } from './merged-classification/types.js'
+export type { MergedStatusKind } from './merged-classification/types.js'
 
 const COLOR_RESET = '\u001B[0m'
 const COLOR_GREEN = '\u001B[32m'
 const COLOR_ORANGE = '\u001B[38;5;214m'
 const COLOR_RED = '\u001B[31m'
 
-export type MergedStatusKind = 'exact' | 'merged-with-changes' | 'partial-or-none'
-
 export interface MergedBranchStatus {
   branch: string
   kind: MergedStatusKind
-}
-
-interface BaseCandidate {
-  base: string
-  depth: number
-  strategy: 'fork-point' | 'merge-base'
 }
 
 export async function getMergedBranchStatuses(targetBranches?: string[], cwd?: string) {
@@ -35,10 +26,15 @@ export async function getMergedBranchStatuses(targetBranches?: string[], cwd?: s
 
   return await Promise.all(
     comparisonBranches.map(async (branch) => {
-      const comparisonBase = await inferComparisonBase(currentBranch, branch, cwd)
+      const context = await createMergeClassificationContext({
+        currentBranch,
+        cwd,
+        targetBranch: branch,
+      })
+
       return {
         branch,
-        kind: await classifyBranch(branch, currentBranch, comparisonBase, cwd),
+        kind: await classifyMergeStatus(context),
       } satisfies MergedBranchStatus
     }),
   )
@@ -48,18 +44,6 @@ export function formatMergedBranchStatuses(statuses: MergedBranchStatus[]) {
   return statuses
     .map((status) => `${getStatusColor(status.kind)}${status.branch}\t${formatStatusLabel(status.kind)}${COLOR_RESET}`)
     .join('\n')
-}
-
-async function classifyBranch(targetBranch: string, currentBranch: string, comparisonBase: string, cwd?: string) {
-  if (await targetContainsBranchPatchExactlyAtAnyPoint(comparisonBase, currentBranch, targetBranch, cwd)) {
-    return 'exact'
-  }
-
-  if (await targetContainsMergedChangesAtAnyPoint(currentBranch, targetBranch, comparisonBase, cwd)) {
-    return 'merged-with-changes'
-  }
-
-  return 'partial-or-none'
 }
 
 async function getCurrentBranch(cwd?: string) {
@@ -101,184 +85,6 @@ function resolveComparisonBranches(
   }
 
   return dedupedBranches.filter((branch) => branch !== currentBranch)
-}
-
-async function inferComparisonBase(currentBranch: string, targetBranch: string, cwd?: string) {
-  const currentHead = await revParse(currentBranch, cwd)
-  const candidates: BaseCandidate[] = []
-
-  const forkPoint = await resolveBaseCandidate(
-    ['merge-base', '--fork-point', targetBranch, currentBranch],
-    currentHead,
-    cwd,
-  )
-
-  if (forkPoint !== null) {
-    candidates.push({
-      base: forkPoint,
-      depth: await getCommitDepth(forkPoint, cwd),
-      strategy: 'fork-point',
-    })
-  }
-
-  const mergeBase = await resolveBaseCandidate(['merge-base', targetBranch, currentBranch], currentHead, cwd)
-
-  if (mergeBase !== null) {
-    candidates.push({
-      base: mergeBase,
-      depth: await getCommitDepth(mergeBase, cwd),
-      strategy: 'merge-base',
-    })
-  }
-
-  if (candidates.length > 0) {
-    candidates.sort((left, right) => {
-      const depthDifference = right.depth - left.depth
-
-      if (depthDifference !== 0) {
-        return depthDifference
-      }
-
-      if (left.strategy === right.strategy) {
-        return left.base.localeCompare(right.base)
-      }
-
-      return left.strategy === 'fork-point' ? -1 : 1
-    })
-
-    return candidates[0]?.base ?? currentHead
-  }
-
-  const firstParent = await tryResolveSingleLine(['rev-parse', `${currentBranch}^`], cwd)
-  return firstParent && firstParent !== currentHead ? firstParent : currentHead
-}
-
-async function resolveBaseCandidate(args: string[], currentHead: string, cwd?: string) {
-  const value = await tryResolveSingleLine(args, cwd)
-
-  if (!value || value === currentHead) {
-    return null
-  }
-
-  return value
-}
-
-async function getCommitDepth(commit: string, cwd?: string) {
-  const result = await runGit(['rev-list', '--count', commit], { cwd })
-  return Number.parseInt(result.stdout.trim(), 10)
-}
-
-async function targetContainsBranchPatchExactlyAtAnyPoint(
-  comparisonBase: string,
-  currentBranch: string,
-  targetBranch: string,
-  cwd?: string,
-) {
-  const diffResult = await runGit(['diff', '--binary', `${comparisonBase}..${currentBranch}`], { cwd })
-
-  if (diffResult.stdout.length === 0) {
-    return true
-  }
-
-  const historyCommits = await listTargetHistoryCommits(comparisonBase, targetBranch, cwd)
-
-  if (historyCommits.length === 0) {
-    return false
-  }
-
-  const tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'wth-merged-'))
-  const patchPath = path.join(tempDirectory, 'branch.patch')
-  const indexPath = path.join(tempDirectory, 'index')
-  const env = { ...process.env, GIT_INDEX_FILE: indexPath } satisfies NodeJS.ProcessEnv
-  registerTempPathForCleanup(tempDirectory)
-
-  try {
-    await fs.writeFile(patchPath, diffResult.stdout, 'utf8')
-
-    for (const commit of historyCommits) {
-      if (await commitContainsPatchExactly(commit, patchPath, env, cwd)) {
-        return true
-      }
-    }
-
-    return false
-  } finally {
-    await fs.rm(tempDirectory, { force: true, recursive: true })
-    unregisterTempPathForCleanup(tempDirectory)
-  }
-}
-
-async function targetContainsMergedChangesAtAnyPoint(
-  currentBranch: string,
-  targetBranch: string,
-  comparisonBase: string,
-  cwd?: string,
-) {
-  const historyCommits = await listTargetHistoryCommits(comparisonBase, targetBranch, cwd)
-
-  for (const commit of historyCommits) {
-    if (await mergeIntoTargetIsNoOp(currentBranch, commit, cwd)) {
-      return true
-    }
-  }
-
-  return false
-}
-
-async function mergeIntoTargetIsNoOp(currentBranch: string, targetBranch: string, cwd?: string) {
-  const [targetTree, mergeResult] = await Promise.all([
-    revParse(`${targetBranch}^{tree}`, cwd),
-    runGit(['merge-tree', '--write-tree', targetBranch, currentBranch], {
-      allowFailure: true,
-      cwd,
-    }),
-  ])
-
-  if (mergeResult.exitCode !== 0) {
-    return false
-  }
-
-  const mergedTree = mergeResult.stdout.split(/\r?\n/u)[0]?.trim() ?? ''
-  return mergedTree.length > 0 && mergedTree === targetTree
-}
-
-async function revParse(revision: string, cwd?: string) {
-  const result = await runGit(['rev-parse', '--verify', revision], { cwd })
-  return result.stdout.trim()
-}
-
-async function listTargetHistoryCommits(comparisonBase: string, targetBranch: string, cwd?: string) {
-  const result = await runGit(['rev-list', '--first-parent', '--reverse', `${comparisonBase}..${targetBranch}`], {
-    cwd,
-  })
-
-  return result.stdout
-    .split(/\r?\n/u)
-    .map((value) => value.trim())
-    .filter((value) => value.length > 0)
-}
-
-async function commitContainsPatchExactly(commit: string, patchPath: string, env: NodeJS.ProcessEnv, cwd?: string) {
-  await runGit(['read-tree', `${commit}^{tree}`], { cwd, env })
-
-  const applyResult = await runGit(['apply', '--cached', '--reverse', '--check', patchPath], {
-    allowFailure: true,
-    cwd,
-    env,
-  })
-
-  return applyResult.exitCode === 0
-}
-
-async function tryResolveSingleLine(args: string[], cwd?: string) {
-  const result = await runGit(args, { allowFailure: true, cwd })
-
-  if (result.exitCode !== 0) {
-    return null
-  }
-
-  const value = result.stdout.trim()
-  return value.length > 0 ? value : null
 }
 
 function formatStatusLabel(kind: MergedStatusKind) {
