@@ -3,7 +3,7 @@ import { Command } from 'commander'
 import { addConfigValue, formatConfigProperties, getConfigValues, removeConfigValue, setConfigValue } from './config.js'
 import { UserError } from './errors.js'
 import { ensureInsideGitRepository } from './git.js'
-import { replayPostCreateHook } from './hooks.js'
+import { replayCopyHook, replayPostCreateHook } from './hooks.js'
 import { formatMergedBranchStatuses, getMergedBranchStatuses } from './merged.js'
 import { createWorktree, deleteBranch, formatWorktreeList, listWorktrees, removeWorktree } from './worktrees.js'
 
@@ -87,8 +87,18 @@ function configureWorktreeCommands(program: Command) {
     })
 
   runHookCommand
+    .command('copy')
+    .description('Copy files')
+    .argument('<directory>', 'directory to copy files into')
+    .action(async (directory: string) => {
+      await runRepositoryCommand(async () => {
+        await replayCopyHook(directory)
+      })
+    })
+
+  runHookCommand
     .command('post-create')
-    .description('Replay post-create hook commands in a target directory')
+    .description('Run post-create commands')
     .argument('<directory>', 'directory to run commands in')
     .action(async (directory: string) => {
       await runRepositoryCommand(async () => {

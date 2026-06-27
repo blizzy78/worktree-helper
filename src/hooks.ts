@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-import { getPostCreateHooks } from './config.js'
+import { getCopyExcludePatterns, getCopyIncludePatterns, getPostCreateHooks } from './config.js'
+import { copyConfiguredSources } from './copy.js'
 import { UserError } from './errors.js'
-import { runBashCommand } from './git.js'
+import { getCurrentWorktreeRoot, runBashCommand } from './git.js'
 
 export async function runPostCreateHooks(
   targetPath: string,
@@ -35,20 +36,37 @@ export async function runPostCreateHooks(
 
 export async function replayPostCreateHook(directory: string, cwd?: string) {
   const targetPath = path.resolve(cwd ?? process.cwd(), directory)
-  const stats = await getExistingPathStats(targetPath, directory)
+  const stats = await getExistingDirectoryStats(targetPath, directory)
 
   if (!stats.isDirectory()) {
-    throw new UserError(`hook target is not a directory: ${directory}`)
+    throw new UserError(`not a directory: ${directory}`)
   }
 
   const commands = await getPostCreateHooks(cwd)
   await runPostCreateHooks(targetPath, commands, { emptyMessage: 'No post-create hooks configured' })
 }
 
-async function getExistingPathStats(targetPath: string, directory: string) {
+export async function replayCopyHook(directory: string, cwd?: string) {
+  const targetPath = path.resolve(cwd ?? process.cwd(), directory)
+  const stats = await getExistingDirectoryStats(targetPath, directory)
+
+  if (!stats.isDirectory()) {
+    throw new UserError(`not a directory: ${directory}`)
+  }
+
+  const [sourceRoot, includePatterns, excludePatterns] = await Promise.all([
+    getCurrentWorktreeRoot(cwd),
+    getCopyIncludePatterns(cwd),
+    getCopyExcludePatterns(cwd),
+  ])
+
+  await copyConfiguredSources(sourceRoot, targetPath, includePatterns, excludePatterns)
+}
+
+async function getExistingDirectoryStats(targetPath: string, directory: string) {
   try {
     return await fs.stat(targetPath)
   } catch {
-    throw new UserError(`hook target does not exist: ${directory}`)
+    throw new UserError(`directory does not exist: ${directory}`)
   }
 }

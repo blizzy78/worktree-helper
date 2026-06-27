@@ -11,12 +11,12 @@ const CONFIG_PROPERTIES = [
   {
     key: 'copy.exclude',
     multiValued: true,
-    purpose: 'Glob patterns for files or directories to exclude from copy candidates when creating a new worktree.',
+    purpose: 'Glob patterns for files or directories to exclude from copy candidates during new and run-hook copy.',
   },
   {
     key: 'copy.include',
     multiValued: true,
-    purpose: 'Glob patterns for files or directories to copy into a newly created worktree.',
+    purpose: 'Glob patterns for files or directories to copy during new and run-hook copy.',
   },
   {
     key: 'hook.post-create',

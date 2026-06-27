@@ -56,6 +56,7 @@ node "$WTH_CLI" config props
     expect(result.status).toBe(0)
     expect(result.stdout).toContain('copy.include\tyes')
     expect(result.stdout).toContain('copy.exclude\tyes')
+    expect(result.stdout).toContain('run-hook copy')
     expect(result.stdout).toContain('hook.post-create\tyes')
   })
 
