@@ -37,5 +37,32 @@ function getVisibleLength(value: string) {
 }
 
 function stripAnsi(value: string) {
-  return value.replace(/\u001B\[[0-9;]*m/gu, '')
+  let strippedValue = ''
+
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) !== 27 || value[index + 1] !== '[') {
+      strippedValue += value[index] ?? ''
+      continue
+    }
+
+    index = skipAnsiSequence(value, index + 2)
+  }
+
+  return strippedValue
+}
+
+function skipAnsiSequence(value: string, startIndex: number) {
+  let index = startIndex
+
+  while (index < value.length) {
+    const currentCharacter = value[index]
+
+    if (currentCharacter === 'm') {
+      return index
+    }
+
+    index += 1
+  }
+
+  return value.length
 }

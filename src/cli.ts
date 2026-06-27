@@ -4,7 +4,7 @@ import { addConfigValue, formatConfigProperties, getConfigValues, removeConfigVa
 import { UserError } from './errors.js'
 import { ensureInsideGitRepository } from './git.js'
 import { replayCopyHook, replayPostCreateHook } from './hooks.js'
-import { formatMergedBranchStatuses, getMergedBranchStatuses } from './merged.js'
+import { ALL_MERGED_HISTORY, formatMergedBranchStatuses, getMergedBranchStatuses } from './merged.js'
 import { createWorktree, deleteBranch, formatWorktreeList, listWorktrees, removeWorktree } from './worktrees.js'
 
 export async function run(argv: string[] = process.argv) {
@@ -131,10 +131,11 @@ function configureWorktreeCommands(program: Command) {
   program
     .command('merged')
     .description('Check whether the current worktree branch has been merged into other local branches')
+    .option('-n, --number <number>', 'maximum target branch commits to check (default: 50, use "all" for no cap)')
     .argument('[branches...]', 'optional local branches to compare against')
-    .action(async (branches: string[]) => {
+    .action(async (branches: string[], options: { number?: string }) => {
       await runRepositoryCommand(async () => {
-        const statuses = await getMergedBranchStatuses(branches)
+        const statuses = await getMergedBranchStatuses(branches, undefined, parseMergedSearchLimit(options.number))
 
         if (statuses.length === 0) {
           process.stdout.write('No other local branches to compare\n')
@@ -164,6 +165,24 @@ function configureWorktreeCommands(program: Command) {
         process.stdout.write(`Deleted worktree ${removedPath} for branch ${branch}\n`)
       })
     })
+}
+
+function parseMergedSearchLimit(value: string | undefined) {
+  if (value === undefined) {
+    return undefined
+  }
+
+  if (value === ALL_MERGED_HISTORY) {
+    return ALL_MERGED_HISTORY
+  }
+
+  const parsed = Number(value)
+
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new UserError(`merged requires -n, --number to be a positive integer or "all": ${value}`)
+  }
+
+  return parsed
 }
 
 async function main() {

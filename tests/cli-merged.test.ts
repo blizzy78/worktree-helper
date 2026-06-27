@@ -18,7 +18,9 @@ node "$WTH_CLI" merged
 
     expect(result.status).toBe(0)
     expect(result.stdout).toContain('\u001B[32mmain\u001B[0m       \u001B[32mexact\u001B[0m')
-    expect(result.stdout).toContain('\u001B[31muntouched\u001B[0m  \u001B[31mpartial or none\u001B[0m')
+    expect(result.stdout).toContain(
+      '\u001B[31muntouched\u001B[0m  \u001B[31mpartial or none (within latest 50 commits)\u001B[0m',
+    )
   })
 
   it('supports limiting merged checks to the requested local branches', () => {
@@ -67,8 +69,92 @@ node "$WTH_CLI" merged main derived
 `)
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('\u001B[31mmain\u001B[0m     \u001B[31mpartial or none\u001B[0m')
+    expect(result.stdout).toContain(
+      '\u001B[31mmain\u001B[0m     \u001B[31mpartial or none (within latest 50 commits)\u001B[0m',
+    )
     expect(result.stdout).toContain('\u001B[32mderived\u001B[0m  \u001B[32mexact\u001B[0m')
+  })
+})
+
+describe('worktree-helper CLI merged command search modes', () => {
+  it('reports a bounded partial-or-none result when an older merge falls outside the default search window', () => {
+    const result = runInTempDir(`
+${initializeRepositoryScript()}
+node "$WTH_CLI" new feature >/dev/null
+echo feature > "$WTH_TEST_ROOT/feature/feature.txt"
+git -C "$WTH_TEST_ROOT/feature" add feature.txt
+git -C "$WTH_TEST_ROOT/feature" commit -m feature >/dev/null
+git show feature:feature.txt > feature.txt
+git add feature.txt
+git commit -m copied >/dev/null
+echo rewrite > feature.txt
+git add feature.txt
+git commit -m rewrite >/dev/null
+for i in $(seq 1 51); do
+  echo "$i" > "later-$i.txt"
+  git add "later-$i.txt"
+  git commit -m "later-$i" >/dev/null
+done
+cd "$WTH_TEST_ROOT/feature"
+node "$WTH_CLI" merged main
+`)
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain(
+      '\u001B[31mmain\u001B[0m  \u001B[31mpartial or none (within latest 50 commits)\u001B[0m',
+    )
+  })
+
+  it('supports overriding merged search cap with -n', () => {
+    const result = runInTempDir(`
+${initializeRepositoryScript()}
+node "$WTH_CLI" new feature >/dev/null
+echo feature > "$WTH_TEST_ROOT/feature/feature.txt"
+git -C "$WTH_TEST_ROOT/feature" add feature.txt
+git -C "$WTH_TEST_ROOT/feature" commit -m feature >/dev/null
+git show feature:feature.txt > feature.txt
+git add feature.txt
+git commit -m copied >/dev/null
+echo rewrite > feature.txt
+git add feature.txt
+git commit -m rewrite >/dev/null
+for i in $(seq 1 51); do
+  echo "$i" > "later-$i.txt"
+  git add "later-$i.txt"
+  git commit -m "later-$i" >/dev/null
+done
+cd "$WTH_TEST_ROOT/feature"
+node "$WTH_CLI" merged -n 53 main
+`)
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('\u001B[32mmain\u001B[0m  \u001B[32mexact\u001B[0m')
+  })
+
+  it('supports removing merged search cap with -n all', () => {
+    const result = runInTempDir(`
+${initializeRepositoryScript()}
+node "$WTH_CLI" new feature >/dev/null
+echo feature > "$WTH_TEST_ROOT/feature/feature.txt"
+git -C "$WTH_TEST_ROOT/feature" add feature.txt
+git -C "$WTH_TEST_ROOT/feature" commit -m feature >/dev/null
+git show feature:feature.txt > feature.txt
+git add feature.txt
+git commit -m copied >/dev/null
+echo rewrite > feature.txt
+git add feature.txt
+git commit -m rewrite >/dev/null
+for i in $(seq 1 51); do
+  echo "$i" > "later-$i.txt"
+  git add "later-$i.txt"
+  git commit -m "later-$i" >/dev/null
+done
+cd "$WTH_TEST_ROOT/feature"
+node "$WTH_CLI" merged -n all main
+`)
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('\u001B[32mmain\u001B[0m  \u001B[32mexact\u001B[0m')
   })
 })
 

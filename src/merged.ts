@@ -14,12 +14,23 @@ const COLOR_RED = '\u001B[31m'
 export interface MergedBranchStatus {
   branch: string
   kind: MergedStatusKind
+  searchLimit?: number
 }
 
-export async function getMergedBranchStatuses(targetBranches?: string[], cwd?: string) {
+export const ALL_MERGED_HISTORY = 'all'
+type MergedHistorySearchLimit = number | typeof ALL_MERGED_HISTORY
+const DEFAULT_TARGET_HISTORY_SEARCH_LIMIT = 50
+
+export async function getMergedBranchStatuses(
+  targetBranches?: string[],
+  cwd?: string,
+  searchLimit?: MergedHistorySearchLimit,
+) {
   const currentBranch = await getCurrentBranch(cwd)
   const localBranches = await listLocalBranches(cwd)
   const comparisonBranches = resolveComparisonBranches(currentBranch, localBranches, targetBranches)
+  const effectiveSearchLimit =
+    searchLimit === ALL_MERGED_HISTORY ? undefined : (searchLimit ?? DEFAULT_TARGET_HISTORY_SEARCH_LIMIT)
 
   if (comparisonBranches.length === 0) {
     return []
@@ -30,12 +41,14 @@ export async function getMergedBranchStatuses(targetBranches?: string[], cwd?: s
       const context = await createMergeClassificationContext({
         currentBranch,
         cwd,
+        searchLimit: effectiveSearchLimit,
         targetBranch: branch,
       })
 
       return {
         branch,
         kind: await classifyMergeStatus(context),
+        searchLimit: effectiveSearchLimit,
       } satisfies MergedBranchStatus
     }),
   )
@@ -45,7 +58,7 @@ export function formatMergedBranchStatuses(statuses: MergedBranchStatus[]) {
   return formatColumns(
     statuses.map((status) => [
       `${getStatusColor(status.kind)}${status.branch}${COLOR_RESET}`,
-      `${getStatusColor(status.kind)}${formatStatusLabel(status.kind)}${COLOR_RESET}`,
+      `${getStatusColor(status.kind)}${formatStatusLabel(status.kind, status.searchLimit)}${COLOR_RESET}`,
     ]),
   )
 }
@@ -91,7 +104,7 @@ function resolveComparisonBranches(
   return dedupedBranches.filter((branch) => branch !== currentBranch)
 }
 
-function formatStatusLabel(kind: MergedStatusKind) {
+function formatStatusLabel(kind: MergedStatusKind, searchLimit?: number) {
   switch (kind) {
     case 'exact': {
       return 'exact'
@@ -100,6 +113,10 @@ function formatStatusLabel(kind: MergedStatusKind) {
       return 'merged with changes'
     }
     case 'partial-or-none': {
+      if (searchLimit !== undefined) {
+        return `partial or none (within latest ${searchLimit} commits)`
+      }
+
       return 'partial or none'
     }
   }

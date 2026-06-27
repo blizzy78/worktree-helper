@@ -1,5 +1,5 @@
 import { runGit } from '../git.js'
-import type { MergeClassificationContext } from './context.js'
+import { listTargetHistoryCommits, type MergeClassificationContext } from './context.js'
 
 export async function classifyMergedWithChanges(context: MergeClassificationContext) {
   const historyCommits = await listTargetHistoryCommits(context)
@@ -12,21 +12,6 @@ export async function classifyMergedWithChanges(context: MergeClassificationCont
 
   return false
 }
-
-async function listTargetHistoryCommits(context: MergeClassificationContext) {
-  const result = await runGit(
-    ['rev-list', '--first-parent', '--reverse', `${context.comparisonBase}..${context.targetBranch}`],
-    {
-      cwd: context.cwd,
-    },
-  )
-
-  return result.stdout
-    .split(/\r?\n/u)
-    .map((value) => value.trim())
-    .filter((value) => value.length > 0)
-}
-
 async function mergeIntoTargetIsNoOp(currentBranch: string, targetBranch: string, cwd?: string) {
   const [targetTree, mergeResult] = await Promise.all([
     revParse(`${targetBranch}^{tree}`, cwd),

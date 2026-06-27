@@ -67,7 +67,9 @@ node "$WTH_CLI" config props
       'hook.post-create  yes           Commands to run from the new worktree after creation and configured copies complete.',
     )
   })
+})
 
+describe('worktree-helper CLI config mutation', () => {
   it('unsets a single-valued configuration property', () => {
     const result = runInTempDir(`
 ${initializeRepositoryScript()}

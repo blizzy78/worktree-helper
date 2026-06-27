@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { runGit } from '../git.js'
 import { registerTempPathForCleanup, unregisterTempPathForCleanup } from '../temp-paths.js'
-import type { MergeClassificationContext } from './context.js'
+import { listTargetHistoryCommits, type MergeClassificationContext } from './context.js'
 
 export async function classifyExactMerge(context: MergeClassificationContext) {
   const diffResult = await runGit(['diff', '--binary', `${context.comparisonBase}..${context.currentBranch}`], {
@@ -42,21 +42,6 @@ export async function classifyExactMerge(context: MergeClassificationContext) {
     unregisterTempPathForCleanup(tempDirectory)
   }
 }
-
-async function listTargetHistoryCommits(context: MergeClassificationContext) {
-  const result = await runGit(
-    ['rev-list', '--first-parent', '--reverse', `${context.comparisonBase}..${context.targetBranch}`],
-    {
-      cwd: context.cwd,
-    },
-  )
-
-  return result.stdout
-    .split(/\r?\n/u)
-    .map((value) => value.trim())
-    .filter((value) => value.length > 0)
-}
-
 async function commitContainsPatchExactly(commit: string, patchPath: string, env: NodeJS.ProcessEnv, cwd?: string) {
   await runGit(['read-tree', `${commit}^{tree}`], { cwd, env })
 
