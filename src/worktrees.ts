@@ -4,6 +4,7 @@ import path from 'node:path'
 import { getCopyExcludePatterns, getCopyIncludePatterns, getPostCreateHooks, getWorktreesDirectory } from './config.js'
 import { copyConfiguredSources } from './copy.js'
 import { UserError } from './errors.js'
+import { formatColumns } from './format-columns.js'
 import {
   ensureBranchNameIsValid,
   ensureLocalBranchExists,
@@ -96,8 +97,8 @@ export async function deleteBranch(branch: string, force = false, cwd?: string) 
 }
 
 export function formatWorktreeList(worktrees: WorktreeInfo[]) {
-  return worktrees
-    .map((worktree) => {
+  return formatColumns(
+    worktrees.map((worktree) => {
       const flags = [
         worktree.detached ? 'detached' : null,
         worktree.bare ? 'bare' : null,
@@ -111,9 +112,9 @@ export function formatWorktreeList(worktrees: WorktreeInfo[]) {
         values.push(flags.join(','))
       }
 
-      return values.join('\t')
-    })
-    .join('\n')
+      return values
+    }),
+  )
 }
 
 export async function resolveWorktreePath(branch: string, cwd?: string) {

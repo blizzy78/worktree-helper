@@ -1,4 +1,5 @@
 import { UserError } from './errors.js'
+import { formatColumns } from './format-columns.js'
 import { runGit } from './git.js'
 import { createMergeClassificationContext } from './merged-classification/context.js'
 import { classifyMergeStatus } from './merged-classification/orchestrator.js'
@@ -41,9 +42,12 @@ export async function getMergedBranchStatuses(targetBranches?: string[], cwd?: s
 }
 
 export function formatMergedBranchStatuses(statuses: MergedBranchStatus[]) {
-  return statuses
-    .map((status) => `${getStatusColor(status.kind)}${status.branch}\t${formatStatusLabel(status.kind)}${COLOR_RESET}`)
-    .join('\n')
+  return formatColumns(
+    statuses.map((status) => [
+      `${getStatusColor(status.kind)}${status.branch}${COLOR_RESET}`,
+      `${getStatusColor(status.kind)}${formatStatusLabel(status.kind)}${COLOR_RESET}`,
+    ]),
+  )
 }
 
 async function getCurrentBranch(cwd?: string) {

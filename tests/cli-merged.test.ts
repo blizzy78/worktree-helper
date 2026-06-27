@@ -17,8 +17,8 @@ node "$WTH_CLI" merged
 `)
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('\u001B[32mmain\texact\u001B[0m')
-    expect(result.stdout).toContain('\u001B[31muntouched\tpartial or none\u001B[0m')
+    expect(result.stdout).toContain('\u001B[32mmain\u001B[0m       \u001B[32mexact\u001B[0m')
+    expect(result.stdout).toContain('\u001B[31muntouched\u001B[0m  \u001B[31mpartial or none\u001B[0m')
   })
 
   it('supports limiting merged checks to the requested local branches', () => {
@@ -39,7 +39,7 @@ node "$WTH_CLI" merged copied
 `)
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('\u001B[32mcopied\texact\u001B[0m')
+    expect(result.stdout).toContain('\u001B[32mcopied\u001B[0m  \u001B[32mexact\u001B[0m')
     expect(result.stdout).not.toContain('untouched')
     expect(result.stdout).not.toContain('main')
   })
@@ -67,8 +67,8 @@ node "$WTH_CLI" merged main derived
 `)
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('\u001B[31mmain\tpartial or none\u001B[0m')
-    expect(result.stdout).toContain('\u001B[32mderived\texact\u001B[0m')
+    expect(result.stdout).toContain('\u001B[31mmain\u001B[0m     \u001B[31mpartial or none\u001B[0m')
+    expect(result.stdout).toContain('\u001B[32mderived\u001B[0m  \u001B[32mexact\u001B[0m')
   })
 })
 
@@ -96,7 +96,7 @@ node "$WTH_CLI" merged main
 `)
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('\u001B[38;5;214mmain\tmerged with changes\u001B[0m')
+    expect(result.stdout).toContain('\u001B[38;5;214mmain\u001B[0m  \u001B[38;5;214mmerged with changes\u001B[0m')
   })
 
   it('reports exact when merged code was later overwritten on the same path', () => {
@@ -115,7 +115,7 @@ node "$WTH_CLI" merged main
 `)
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('\u001B[32mmain\texact\u001B[0m')
+    expect(result.stdout).toContain('\u001B[32mmain\u001B[0m  \u001B[32mexact\u001B[0m')
   })
 
   it('reports exact when merged changes were later reverted', () => {
@@ -132,7 +132,7 @@ node "$WTH_CLI" merged main
 `)
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('\u001B[32mmain\texact\u001B[0m')
+    expect(result.stdout).toContain('\u001B[32mmain\u001B[0m  \u001B[32mexact\u001B[0m')
   })
 })
 
@@ -163,7 +163,7 @@ node "$WTH_CLI" merged main
 `)
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('\u001B[38;5;214mmain\tmerged with changes\u001B[0m')
+    expect(result.stdout).toContain('\u001B[38;5;214mmain\u001B[0m  \u001B[38;5;214mmerged with changes\u001B[0m')
   })
 
   it('fails when a requested comparison branch does not exist locally', () => {

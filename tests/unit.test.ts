@@ -22,13 +22,13 @@ describe('core helpers config behavior', () => {
 
   it('lists recognized copy configuration properties', () => {
     expect(formatConfigProperties()).toContain(
-      'copy.include\tyes\tGlob patterns for files or directories to copy during new and run-hook copy.',
+      'copy.include      yes           Glob patterns for files or directories to copy during new and run-hook copy.',
     )
     expect(formatConfigProperties()).toContain(
-      'copy.exclude\tyes\tGlob patterns for files or directories to exclude from copy candidates during new and run-hook copy.',
+      'copy.exclude      yes           Glob patterns for files or directories to exclude from copy candidates during new and run-hook copy.',
     )
     expect(formatConfigProperties()).toContain(
-      'hook.post-create\tyes\tCommands to run from the new worktree after creation and configured copies complete.',
+      'hook.post-create  yes           Commands to run from the new worktree after creation and configured copies complete.',
     )
   })
 
@@ -160,7 +160,7 @@ describe('core helpers worktree formatting', () => {
       },
     ])
 
-    expect(output).toBe('main\t/tmp/repo\n(detached)\t/tmp/detached\tdetached,prunable')
+    expect(output).toBe('main        /tmp/repo\n(detached)  /tmp/detached  detached,prunable')
   })
 
   it('formats merged branch statuses with colors', () => {
@@ -171,7 +171,7 @@ describe('core helpers worktree formatting', () => {
     ])
 
     expect(output).toBe(
-      '\u001B[32mmain\texact\u001B[0m\n\u001B[38;5;214mrelease\tmerged with changes\u001B[0m\n\u001B[31mtopic\tpartial or none\u001B[0m',
+      '\u001B[32mmain\u001B[0m     \u001B[32mexact\u001B[0m\n\u001B[38;5;214mrelease\u001B[0m  \u001B[38;5;214mmerged with changes\u001B[0m\n\u001B[31mtopic\u001B[0m    \u001B[31mpartial or none\u001B[0m',
     )
   })
 })

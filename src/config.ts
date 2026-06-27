@@ -1,4 +1,5 @@
 import { UserError } from './errors.js'
+import { formatColumns } from './format-columns.js'
 import { DEFAULT_WORKTREES_DIR, runGit } from './git.js'
 
 export interface ConfigPropertyDefinition {
@@ -35,7 +36,10 @@ export function normalizeConfigKey(key: string): string {
 }
 
 export function formatConfigProperties() {
-  return ['key\tmulti-valued\tpurpose', ...CONFIG_PROPERTIES.map(formatConfigProperty)].join('\n')
+  return formatColumns([
+    ['key', 'multi-valued', 'purpose'],
+    ...CONFIG_PROPERTIES.map((property) => [property.key, property.multiValued ? 'yes' : 'no', property.purpose]),
+  ])
 }
 
 export async function getConfigValues(key: string, cwd?: string) {
@@ -94,10 +98,6 @@ export async function getCopyExcludePatterns(cwd?: string) {
 
 export async function getPostCreateHooks(cwd?: string) {
   return getOptionalConfigValues('wth.hook.post-create', cwd)
-}
-
-function formatConfigProperty(property: ConfigPropertyDefinition) {
-  return [property.key, property.multiValued ? 'yes' : 'no', property.purpose].join('\t')
 }
 
 async function getOptionalConfigValues(key: string, cwd?: string) {

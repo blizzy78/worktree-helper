@@ -9,7 +9,9 @@ node "$WTH_CLI" config props
 `)
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('hook.post-create\tyes')
+    expect(result.stdout).toContain(
+      'hook.post-create  yes           Commands to run from the new worktree after creation and configured copies complete.',
+    )
   })
 
   it('fails to read the worktrees directory when it is unset', () => {
@@ -54,10 +56,16 @@ node "$WTH_CLI" config props
 `)
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain('copy.include\tyes')
-    expect(result.stdout).toContain('copy.exclude\tyes')
+    expect(result.stdout).toContain(
+      'copy.include      yes           Glob patterns for files or directories to copy during new and run-hook copy.',
+    )
+    expect(result.stdout).toContain(
+      'copy.exclude      yes           Glob patterns for files or directories to exclude from copy candidates during new and run-hook copy.',
+    )
     expect(result.stdout).toContain('run-hook copy')
-    expect(result.stdout).toContain('hook.post-create\tyes')
+    expect(result.stdout).toContain(
+      'hook.post-create  yes           Commands to run from the new worktree after creation and configured copies complete.',
+    )
   })
 
   it('unsets a single-valued configuration property', () => {
