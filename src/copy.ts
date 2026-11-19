@@ -3,6 +3,8 @@ import { constants } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
+import { UserError } from './errors.js'
+
 const INTERNAL_COPY_EXCLUDES = ['.git', '.git/**']
 
 export async function copyConfiguredSources(
@@ -26,17 +28,70 @@ export async function copyConfiguredSources(
   for (const relativePath of sourcePaths) {
     const sourcePath = path.join(sourceRoot, relativePath)
     const targetPath = path.join(targetRoot, relativePath)
-    const sourceStats = await fs.lstat(sourcePath)
-
     await fs.mkdir(path.dirname(targetPath), { recursive: true })
-    await fs.cp(sourcePath, targetPath, {
-      dereference: false,
-      force: true,
-      mode: constants.COPYFILE_FICLONE,
-      preserveTimestamps: true,
-      recursive: sourceStats.isDirectory(),
-      verbatimSymlinks: true,
-    })
+    await copySource(sourcePath, targetPath)
+  }
+}
+
+async function copySource(sourcePath: string, targetPath: string) {
+  await fs.cp(sourcePath, targetPath, {
+    dereference: false,
+    filter: prepareCopyTarget,
+    force: true,
+    mode: constants.COPYFILE_FICLONE,
+    preserveTimestamps: true,
+    recursive: true,
+    verbatimSymlinks: true,
+  })
+}
+
+async function prepareCopyTarget(sourcePath: string, targetPath: string) {
+  const [sourceStats, targetStats] = await Promise.all([fs.lstat(sourcePath), getExistingCopyStats(targetPath)])
+
+  if (!targetStats || (!sourceStats.isSymbolicLink() && !targetStats.isSymbolicLink())) {
+    return true
+  }
+
+  // Let fs.cp reject identical entries before removing anything.
+  if (sourceStats.dev === targetStats.dev && sourceStats.ino === targetStats.ino) {
+    return true
+  }
+
+  const sourceIsDirectory = sourceStats.isSymbolicLink()
+    ? (await getExistingCopyStats(sourcePath, true))?.isDirectory() === true
+    : sourceStats.isDirectory()
+  const targetIsDirectory = targetStats.isSymbolicLink()
+    ? (await getExistingCopyStats(targetPath, true))?.isDirectory() === true
+    : targetStats.isDirectory()
+
+  if (sourceIsDirectory && targetIsDirectory) {
+    const [resolvedSource, resolvedTarget] = await Promise.all([fs.realpath(sourcePath), fs.realpath(targetPath)])
+    await copySource(resolvedSource, resolvedTarget)
+    return false
+  }
+
+  if (sourceIsDirectory !== targetIsDirectory) {
+    throw new UserError(
+      `cannot overwrite ${targetIsDirectory ? 'directory' : 'non-directory'} ${targetPath} with ${sourceIsDirectory ? 'directory' : 'non-directory'} ${sourcePath}`,
+    )
+  }
+
+  if (sourceStats.isSymbolicLink()) {
+    await fs.unlink(targetPath)
+  }
+
+  return true
+}
+
+async function getExistingCopyStats(filePath: string, followSymlinks = false) {
+  try {
+    return await (followSymlinks ? fs.stat(filePath) : fs.lstat(filePath))
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      return undefined
+    }
+
+    throw error
   }
 }
 

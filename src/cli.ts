@@ -90,6 +90,10 @@ function configureWorktreeCommands(program: Command) {
     .command('copy')
     .description('Copy files')
     .argument('<directory>', 'directory to copy files into')
+    .addHelpText(
+      'after',
+      '\nFiles replace files, preserving source symlinks. Existing directories merge, following directory symlinks on either side.',
+    )
     .action(async (directory: string) => {
       await runRepositoryCommand(async () => {
         await replayCopyHook(directory)
