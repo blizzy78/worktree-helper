@@ -33,10 +33,10 @@ export async function copyConfiguredSources(
   }
 }
 
-async function copySource(sourcePath: string, targetPath: string) {
+async function copySource(sourcePath: string, targetPath: string, activeDirectoryCopies = new Set<string>()) {
   await fs.cp(sourcePath, targetPath, {
     dereference: false,
-    filter: prepareCopyTarget,
+    filter: (source, target) => prepareCopyTarget(source, target, activeDirectoryCopies),
     force: true,
     mode: constants.COPYFILE_FICLONE,
     preserveTimestamps: true,
@@ -45,7 +45,7 @@ async function copySource(sourcePath: string, targetPath: string) {
   })
 }
 
-async function prepareCopyTarget(sourcePath: string, targetPath: string) {
+async function prepareCopyTarget(sourcePath: string, targetPath: string, activeDirectoryCopies: Set<string>) {
   const [sourceStats, targetStats] = await Promise.all([fs.lstat(sourcePath), getExistingCopyStats(targetPath)])
 
   if (!targetStats || (!sourceStats.isSymbolicLink() && !targetStats.isSymbolicLink())) {
@@ -57,16 +57,27 @@ async function prepareCopyTarget(sourcePath: string, targetPath: string) {
     return true
   }
 
-  const sourceIsDirectory = sourceStats.isSymbolicLink()
-    ? (await getExistingCopyStats(sourcePath, true))?.isDirectory() === true
-    : sourceStats.isDirectory()
+  const sourceTargetStats = sourceStats.isSymbolicLink() ? await getExistingCopyStats(sourcePath, true) : sourceStats
+  const sourceIsDirectory = sourceTargetStats?.isDirectory() === true
   const targetIsDirectory = targetStats.isSymbolicLink()
     ? (await getExistingCopyStats(targetPath, true))?.isDirectory() === true
     : targetStats.isDirectory()
 
   if (sourceIsDirectory && targetIsDirectory) {
     const [resolvedSource, resolvedTarget] = await Promise.all([fs.realpath(sourcePath), fs.realpath(targetPath)])
-    await copySource(resolvedSource, resolvedTarget)
+    const directoryPair = JSON.stringify([resolvedSource, resolvedTarget])
+
+    if (activeDirectoryCopies.has(directoryPair)) {
+      throw new UserError(`cannot merge cyclic directory symlinks: ${sourcePath} -> ${targetPath}`)
+    }
+
+    activeDirectoryCopies.add(directoryPair)
+    try {
+      await copySource(resolvedSource, resolvedTarget, activeDirectoryCopies)
+    } finally {
+      activeDirectoryCopies.delete(directoryPair)
+    }
+
     return false
   }
 
@@ -77,6 +88,14 @@ async function prepareCopyTarget(sourcePath: string, targetPath: string) {
   }
 
   if (sourceStats.isSymbolicLink()) {
+    if (sourceTargetStats && !targetStats.isSymbolicLink()) {
+      const [resolvedSource, resolvedTarget] = await Promise.all([fs.realpath(sourcePath), fs.realpath(targetPath)])
+
+      if (resolvedSource === resolvedTarget) {
+        throw new UserError(`cannot overwrite source symlink target: ${sourcePath} -> ${targetPath}`)
+      }
+    }
+
     await fs.unlink(targetPath)
   }
 

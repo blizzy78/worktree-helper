@@ -92,7 +92,7 @@ function configureWorktreeCommands(program: Command) {
     .argument('<directory>', 'directory to copy files into')
     .addHelpText(
       'after',
-      '\nFiles replace files, preserving source symlinks. Existing directories merge, following directory symlinks on either side.',
+      '\nFiles replace files, preserving source symlinks. Existing directories merge, following directory symlinks on either side.\nCyclic directory merges and overwrites of a source symlink target fail.',
     )
     .action(async (directory: string) => {
       await runRepositoryCommand(async () => {

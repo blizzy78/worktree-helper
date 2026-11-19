@@ -115,7 +115,9 @@ test "$(cat "$WTH_TEST_ROOT/target/item${targetKind.startsWith('directory') ? '/
     expect(result.status).toBe(0)
     expect(result.stderr).toContain('cannot overwrite')
   })
+})
 
+describe('worktree-helper CLI copy hook source safety', () => {
   it('rejects copying a file symlink onto itself without deleting it', () => {
     const result = runInTempDir(`
 ${initializeRepositoryScript(`
@@ -152,5 +154,57 @@ test "$(cat tree/kept.txt)" = source
 
     expect(result.status).toBe(0)
     expect(result.stderr).toContain('src and dest cannot be the same')
+  })
+
+  it.each(['direct', 'indirect'])('rejects overwriting a source symlink referent through %s linking', (kind) => {
+    const result = runInTempDir(`
+${initializeRepositoryScript()}
+mkdir "$WTH_TEST_ROOT/target"
+echo source > "$WTH_TEST_ROOT/target/item"
+${kind === 'indirect' ? 'ln -s "$WTH_TEST_ROOT/target/item" referent; ln -s referent item' : 'ln -s "$WTH_TEST_ROOT/target/item" item'}
+node "$WTH_CLI" config add copy.include item
+if node "$WTH_CLI" run-hook copy "$WTH_TEST_ROOT/target"; then
+  exit 1
+fi
+test ! -L "$WTH_TEST_ROOT/target/item"
+test "$(cat "$WTH_TEST_ROOT/target/item")" = source
+test "$(cat item)" = source
+`)
+
+    expect(result.status).toBe(0)
+    expect(result.stderr).toContain('cannot overwrite source symlink target')
+  })
+
+  it('rejects cyclic directory merges without hanging or removing links', () => {
+    const result = runInTempDir(`
+${initializeRepositoryScript(`
+mkdir tree
+echo source > tree/kept.txt
+ln -s . tree/loop
+`)}
+mkdir -p "$WTH_TEST_ROOT/target/tree"
+echo target > "$WTH_TEST_ROOT/target/tree/target.txt"
+ln -s . "$WTH_TEST_ROOT/target/tree/loop"
+node "$WTH_CLI" config add copy.include tree
+if node --input-type=module -e '
+  import { spawnSync } from "node:child_process"
+  const result = spawnSync(process.execPath, [
+    process.env.WTH_CLI, "run-hook", "copy", process.env.WTH_TEST_ROOT + "/target",
+  ], { encoding: "utf8", timeout: 2000 })
+  process.stdout.write(result.stdout)
+  process.stderr.write(result.stderr)
+  if (result.error) throw result.error
+  process.exitCode = result.status ?? 1
+'; then
+  exit 1
+fi
+test "$(readlink tree/loop)" = .
+test "$(readlink "$WTH_TEST_ROOT/target/tree/loop")" = .
+test "$(cat tree/kept.txt)" = source
+test "$(cat "$WTH_TEST_ROOT/target/tree/target.txt")" = target
+`)
+
+    expect(result.status).toBe(0)
+    expect(result.stderr).toContain('cannot merge cyclic directory symlinks')
   })
 })
