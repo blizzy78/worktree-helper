@@ -297,7 +297,7 @@ node "$WTH_CLI" run-hook post-create "$WTH_TEST_ROOT/target"
     expect(result.stderr).toContain('current working directory is not inside a git repository')
   })
 
-  it('fails repository preflight before unknown-hook validation outside a git repository', () => {
+  it('fails unknown-hook validation before repository preflight outside a git repository', () => {
     const result = runInTempDir(
       `
 node "$WTH_CLI" run-hook missing anything
@@ -306,7 +306,8 @@ node "$WTH_CLI" run-hook missing anything
     )
 
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain('current working directory is not inside a git repository')
+    expect(result.stderr).toContain("error: unknown command 'missing'")
+    expect(result.stderr).not.toContain('current working directory is not inside a git repository')
   })
 })
 
