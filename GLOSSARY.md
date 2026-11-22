@@ -5,7 +5,7 @@ Shared language for a repository-scoped CLI that creates, removes, and inspects 
 ## General
 
 **Worktrees Directory**:
-The configured parent directory where newly created linked worktrees are placed. It may be absolute or relative to the current repository's main worktree root.
+The parent directory where newly created linked worktrees are placed. It may be absolute or relative to the current worktree root, and defaults to that root's parent directory when unset.
 _Avoid_: output path, destination root
 
 **Hook**:
