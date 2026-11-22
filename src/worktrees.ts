@@ -21,7 +21,7 @@ interface RemoveWorktreeOptions {
   force?: boolean
 }
 
-interface RemoveWorktreeResult {
+export interface RemoveWorktreeResult {
   branchDeleted: boolean
   path: string
 }

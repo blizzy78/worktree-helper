@@ -56,6 +56,7 @@ describe('CLI repository preflight outside a git repository', () => {
     [['run-hook', 'copy'], "error: missing required argument 'directory'"],
     [['run-hook', 'post-create'], "error: missing required argument 'directory'"],
     [['run-hook', 'copy', 'target', 'extra'], 'error: too many arguments for'],
+    [['run-hook', 'post-create', 'target', 'extra'], 'error: too many arguments for'],
   ])('fails argument validation before repository preflight for %s', async (argv, expectedError) => {
     await withTempDir(async (rootPath) => {
       const result = await invokeCLI(argv, rootPath)

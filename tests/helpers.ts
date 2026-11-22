@@ -22,6 +22,20 @@ export interface TempRepo {
   readonly rootPath: string
 }
 
+export async function withTempRepo<T>(callback: (repo: TempRepo) => Promise<T>) {
+  return await withTempDir(async (rootPath) => {
+    const repoPath = path.join(rootPath, 'repo')
+
+    await fs.mkdir(repoPath, { recursive: true })
+    await git(['init', '-b', 'main'], repoPath)
+    await git(['config', 'user.name', 'tester'], repoPath)
+    await git(['config', 'user.email', 'tester@example.com'], repoPath)
+    await commitFile(repoPath, 'README.md', 'initial\n', 'init')
+
+    return await callback({ repoPath, rootPath } satisfies TempRepo)
+  })
+}
+
 export async function withTempDir<T>(callback: (rootPath: string) => Promise<T>) {
   const rootPath = await fs.mkdtemp('/tmp/worktree-helper-test-')
 
@@ -37,18 +51,15 @@ export async function withTempDir<T>(callback: (rootPath: string) => Promise<T>)
   }
 }
 
-export async function withTempRepo<T>(callback: (repo: TempRepo) => Promise<T>) {
-  return await withTempDir(async (rootPath) => {
-    const repoPath = path.join(rootPath, 'repo')
+export async function invokeCLI(argv: string[], cwd?: string) {
+  const capture = createOutputCapture(cwd)
+  const exitCode = await runCLI(argv, capture.context)
 
-    await fs.mkdir(repoPath, { recursive: true })
-    await git(['init', '-b', 'main'], repoPath)
-    await git(['config', 'user.name', 'tester'], repoPath)
-    await git(['config', 'user.email', 'tester@example.com'], repoPath)
-    await commitFile(repoPath, 'README.md', 'initial\n', 'init')
-
-    return await callback({ repoPath, rootPath } satisfies TempRepo)
-  })
+  return {
+    exitCode,
+    stderr: capture.stderr,
+    stdout: capture.stdout,
+  } satisfies CLIResult
 }
 
 export function createOutputCapture(cwd?: string) {
@@ -84,20 +95,8 @@ export function createOutputCapture(cwd?: string) {
   } satisfies OutputCapture
 }
 
-export async function invokeCLI(argv: string[], cwd?: string) {
-  const capture = createOutputCapture(cwd)
-  const exitCode = await runCLI(argv, capture.context)
-
-  return {
-    exitCode,
-    stderr: capture.stderr,
-    stdout: capture.stdout,
-  } satisfies CLIResult
-}
-
-export async function git(args: string[], cwd: string) {
-  const result = await runGit(args, { cwd })
-  return result.stdout.trim()
+export async function branchExists(branch: string, cwd: string) {
+  return (await gitExitCode(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], cwd)) === 0
 }
 
 export async function gitExitCode(args: string[], cwd: string) {
@@ -105,14 +104,15 @@ export async function gitExitCode(args: string[], cwd: string) {
   return result.exitCode
 }
 
-export async function branchExists(branch: string, cwd: string) {
-  return (await gitExitCode(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], cwd)) === 0
-}
-
 export async function commitFile(repoPath: string, relativePath: string, content: string, message: string) {
   await writeTextFile(path.join(repoPath, relativePath), content)
   await git(['add', relativePath], repoPath)
   await git(['commit', '-m', message], repoPath)
+}
+
+export async function git(args: string[], cwd: string) {
+  const result = await runGit(args, { cwd })
+  return result.stdout.trim()
 }
 
 export async function writeTextFile(filePath: string, content: string) {

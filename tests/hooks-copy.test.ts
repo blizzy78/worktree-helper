@@ -35,7 +35,7 @@ describe.each(['top-level', 'nested'] as const)('copy hook %s file replacement',
       await replayCopyHook(targetRoot, capture.context)
 
       const targetItem = path.join(targetRoot, prefix, 'item')
-      await assertFileOrSymlinkTarget(targetItem, sourceKind, 'notes.local')
+      await assertSymlinkState(targetItem, sourceKind === 'symlink', 'notes.local')
       await expect(readTextFile(targetItem)).resolves.toBe('local\n')
       await expect(readTextFile(path.join(targetRoot, prefix, 'old.txt'))).resolves.toBe('stale\n')
       await expect(readTextFile(path.join(repoPath, prefix, 'notes.local'))).resolves.toBe('local\n')
@@ -104,7 +104,7 @@ describe.each(['top-level', 'nested'] as const)('copy hook %s directory merging'
       await expect(readTextFile(path.join(targetEntry, 'inner', 'replaced.txt'))).resolves.toBe('local\n')
       await expect(readTextFile(path.join(targetDir, 'inner', 'added.txt'))).resolves.toBe('added\n')
       await expect(readTextFile(path.join(targetDir, 'inner', 'kept.txt'))).resolves.toBe('kept\n')
-      await assertDirectoryLinkState(targetEntry, targetKind, targetDir)
+      await assertSymlinkState(targetEntry, targetKind === 'symlink', targetDir)
 
       if (sourceKind === 'symlink') {
         await expect(fs.readlink(path.join(repoPath, entry))).resolves.toBe(sourceDir)
@@ -248,17 +248,8 @@ async function configureCopyIncludes(repoPath: string, patterns: string[]) {
   }
 }
 
-async function assertFileOrSymlinkTarget(targetPath: string, sourceKind: 'file' | 'symlink', linkTarget: string) {
-  if (sourceKind === 'symlink') {
-    await expect(fs.readlink(targetPath)).resolves.toBe(linkTarget)
-    return
-  }
-
-  expect((await fs.lstat(targetPath)).isSymbolicLink()).toBe(false)
-}
-
-async function assertDirectoryLinkState(targetPath: string, targetKind: 'directory' | 'symlink', linkTarget: string) {
-  if (targetKind === 'symlink') {
+async function assertSymlinkState(targetPath: string, isSymlink: boolean, linkTarget: string) {
+  if (isSymlink) {
     await expect(fs.readlink(targetPath)).resolves.toBe(linkTarget)
     return
   }

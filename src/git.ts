@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 
 import { UserError } from './errors.js'
-import type { CommandResult, OutputWriter } from './types.js'
+import type { CommandContext, CommandResult } from './types.js'
 
 interface RunGitOptions {
   allowFailure?: boolean
@@ -9,13 +9,10 @@ interface RunGitOptions {
   env?: NodeJS.ProcessEnv
 }
 
-interface RunShellCommandOptions {
+interface RunShellCommandOptions extends CommandContext {
   allowFailure?: boolean
-  cwd?: string
   env?: NodeJS.ProcessEnv
   mirrorOutput?: boolean
-  stderr?: OutputWriter
-  stdout?: OutputWriter
 }
 
 export const DEFAULT_WORKTREES_DIR = '..'
@@ -119,17 +116,7 @@ function formatShellError(command: string, result: CommandResult) {
   return `bash -lc ${JSON.stringify(command)} failed with exit code ${result.exitCode}`
 }
 
-async function runCommand(
-  command: string,
-  args: string[],
-  options: {
-    cwd?: string
-    env?: NodeJS.ProcessEnv
-    mirrorOutput?: boolean
-    stderr?: OutputWriter
-    stdout?: OutputWriter
-  } = {},
-) {
+async function runCommand(command: string, args: string[], options: RunShellCommandOptions = {}) {
   const stdoutWriter = options.stdout ?? process.stdout
   const stderrWriter = options.stderr ?? process.stderr
 

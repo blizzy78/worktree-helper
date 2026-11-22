@@ -3,7 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { UserError } from '../src/errors.js'
-import { createWorktree, listWorktrees, removeWorktree } from '../src/worktrees.js'
+import { createWorktree, listWorktrees, removeWorktree, type RemoveWorktreeResult } from '../src/worktrees.js'
 import { branchExists, commitFile, pathExists, withTempRepo, writeTextFile } from './helpers.js'
 
 describe('worktree removal behavior', () => {
@@ -14,7 +14,7 @@ describe('worktree removal behavior', () => {
       const result = await removeWorktree('alpha', { cwd: repoPath })
       const alphaPath = path.join(rootPath, 'alpha')
 
-      expect(result).toEqual({ branchDeleted: false, path: alphaPath })
+      expect(result).toEqual({ branchDeleted: false, path: alphaPath } satisfies RemoveWorktreeResult)
       await expect(pathExists(alphaPath)).resolves.toBe(false)
       await expect(branchExists('alpha', repoPath)).resolves.toBe(true)
       expect((await listWorktrees(repoPath)).some((worktree) => worktree.branch === 'alpha')).toBe(false)
@@ -28,7 +28,7 @@ describe('worktree removal behavior', () => {
       const result = await removeWorktree('alpha', { cwd: repoPath, deleteBranch: true })
       const alphaPath = path.join(rootPath, 'alpha')
 
-      expect(result).toEqual({ branchDeleted: true, path: alphaPath })
+      expect(result).toEqual({ branchDeleted: true, path: alphaPath } satisfies RemoveWorktreeResult)
       await expect(pathExists(alphaPath)).resolves.toBe(false)
       await expect(branchExists('alpha', repoPath)).resolves.toBe(false)
     })
@@ -69,7 +69,7 @@ describe('worktree forced cleanup and errors', () => {
       const result = await removeWorktree('alpha', { cwd: repoPath, deleteBranch: true, force: true })
       const alphaPath = path.join(rootPath, 'alpha')
 
-      expect(result).toEqual({ branchDeleted: true, path: alphaPath })
+      expect(result).toEqual({ branchDeleted: true, path: alphaPath } satisfies RemoveWorktreeResult)
       await expect(pathExists(alphaPath)).resolves.toBe(false)
       await expect(branchExists('alpha', repoPath)).resolves.toBe(false)
     })
@@ -90,7 +90,10 @@ describe('worktree forced cleanup and errors', () => {
 
       const result = await removeWorktree('alpha', { cwd: repoPath, force: true })
 
-      expect(result).toEqual({ branchDeleted: false, path: path.join(rootPath, 'alpha') })
+      expect(result).toEqual({
+        branchDeleted: false,
+        path: path.join(rootPath, 'alpha'),
+      } satisfies RemoveWorktreeResult)
       await expect(pathExists(alphaPath)).resolves.toBe(false)
     })
   })

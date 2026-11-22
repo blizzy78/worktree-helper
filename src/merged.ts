@@ -11,7 +11,7 @@ const COLOR_GREEN = '\u001B[32m'
 const COLOR_ORANGE = '\u001B[38;5;214m'
 const COLOR_RED = '\u001B[31m'
 
-interface MergedBranchStatus {
+export interface MergedBranchStatus {
   branch: string
   kind: MergedStatusKind
   searchLimit?: number

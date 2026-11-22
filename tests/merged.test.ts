@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { UserError } from '../src/errors.js'
-import { getMergedBranchStatuses } from '../src/merged.js'
+import { getMergedBranchStatuses, type MergedBranchStatus } from '../src/merged.js'
 import { createWorktree } from '../src/worktrees.js'
 import { commitFile, git, gitExitCode, withTempRepo } from './helpers.js'
 
@@ -18,7 +18,7 @@ describe('merge classification branch selection', () => {
       expect(statuses).toEqual([
         { branch: 'main', kind: 'exact', searchLimit: 50 },
         { branch: 'untouched', kind: 'partial-or-none', searchLimit: 50 },
-      ])
+      ] satisfies MergedBranchStatus[])
     })
   })
 
@@ -33,7 +33,7 @@ describe('merge classification branch selection', () => {
 
       const statuses = await getMergedBranchStatuses(['copied'], featurePath)
 
-      expect(statuses).toEqual([{ branch: 'copied', kind: 'exact', searchLimit: 50 }])
+      expect(statuses).toEqual([{ branch: 'copied', kind: 'exact', searchLimit: 50 }] satisfies MergedBranchStatus[])
     })
   })
 
@@ -43,7 +43,7 @@ describe('merge classification branch selection', () => {
 
       const statuses = await getMergedBranchStatuses(['target', 'target'], repoPath)
 
-      expect(statuses).toEqual([{ branch: 'target', kind: 'exact', searchLimit: 50 }])
+      expect(statuses).toEqual([{ branch: 'target', kind: 'exact', searchLimit: 50 }] satisfies MergedBranchStatus[])
     })
   })
 
@@ -53,7 +53,7 @@ describe('merge classification branch selection', () => {
 
       const statuses = await getMergedBranchStatuses(['target', 'main'], repoPath)
 
-      expect(statuses).toEqual([{ branch: 'target', kind: 'exact', searchLimit: 50 }])
+      expect(statuses).toEqual([{ branch: 'target', kind: 'exact', searchLimit: 50 }] satisfies MergedBranchStatus[])
     })
   })
 
@@ -74,7 +74,7 @@ describe('merge classification branch selection', () => {
       expect(statuses).toEqual([
         { branch: 'main', kind: 'partial-or-none', searchLimit: 50 },
         { branch: 'derived', kind: 'exact', searchLimit: 50 },
-      ])
+      ] satisfies MergedBranchStatus[])
     })
   })
 })
@@ -86,7 +86,9 @@ describe('merge classification search limits', () => {
 
       const statuses = await getMergedBranchStatuses(['main'], featurePath)
 
-      expect(statuses).toEqual([{ branch: 'main', kind: 'partial-or-none', searchLimit: 50 }])
+      expect(statuses).toEqual([
+        { branch: 'main', kind: 'partial-or-none', searchLimit: 50 },
+      ] satisfies MergedBranchStatus[])
     })
   })
 
@@ -96,7 +98,7 @@ describe('merge classification search limits', () => {
 
       const statuses = await getMergedBranchStatuses(['main'], featurePath, '53')
 
-      expect(statuses).toEqual([{ branch: 'main', kind: 'exact', searchLimit: 53 }])
+      expect(statuses).toEqual([{ branch: 'main', kind: 'exact', searchLimit: 53 }] satisfies MergedBranchStatus[])
     })
   })
 
@@ -106,7 +108,9 @@ describe('merge classification search limits', () => {
 
       const statuses = await getMergedBranchStatuses(['main'], featurePath, 'all')
 
-      expect(statuses).toEqual([{ branch: 'main', kind: 'exact', searchLimit: undefined }])
+      expect(statuses).toEqual([
+        { branch: 'main', kind: 'exact', searchLimit: undefined },
+      ] satisfies MergedBranchStatus[])
     })
   })
 })
@@ -118,7 +122,9 @@ describe('merge classification exact and changed merges', () => {
 
       const statuses = await getMergedBranchStatuses(['main'], featurePath)
 
-      expect(statuses).toEqual([{ branch: 'main', kind: 'merged-with-changes', searchLimit: 50 }])
+      expect(statuses).toEqual([
+        { branch: 'main', kind: 'merged-with-changes', searchLimit: 50 },
+      ] satisfies MergedBranchStatus[])
     })
   })
 
@@ -131,7 +137,7 @@ describe('merge classification exact and changed merges', () => {
 
       const statuses = await getMergedBranchStatuses(['main'], featurePath)
 
-      expect(statuses).toEqual([{ branch: 'main', kind: 'exact', searchLimit: 50 }])
+      expect(statuses).toEqual([{ branch: 'main', kind: 'exact', searchLimit: 50 }] satisfies MergedBranchStatus[])
     })
   })
 
@@ -144,7 +150,7 @@ describe('merge classification exact and changed merges', () => {
 
       const statuses = await getMergedBranchStatuses(['main'], featurePath)
 
-      expect(statuses).toEqual([{ branch: 'main', kind: 'exact', searchLimit: 50 }])
+      expect(statuses).toEqual([{ branch: 'main', kind: 'exact', searchLimit: 50 }] satisfies MergedBranchStatus[])
     })
   })
 
@@ -155,7 +161,9 @@ describe('merge classification exact and changed merges', () => {
 
       const statuses = await getMergedBranchStatuses(['main'], featurePath)
 
-      expect(statuses).toEqual([{ branch: 'main', kind: 'merged-with-changes', searchLimit: 50 }])
+      expect(statuses).toEqual([
+        { branch: 'main', kind: 'merged-with-changes', searchLimit: 50 },
+      ] satisfies MergedBranchStatus[])
     })
   })
 })

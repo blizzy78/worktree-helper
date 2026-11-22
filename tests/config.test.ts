@@ -18,13 +18,14 @@ describe('repository configuration properties', () => {
     )
   })
 
-  it('lists copy.include and copy.exclude as multi-valued configuration properties', () => {
-    const formatted = formatConfigProperties()
-
-    expect(formatted).toContain(
+  it('lists copy.include as a multi-valued configuration property', () => {
+    expect(formatConfigProperties()).toContain(
       'copy.include      yes           Glob patterns for files or directories to copy during new and run-hook copy.',
     )
-    expect(formatted).toContain(
+  })
+
+  it('lists copy.exclude as a multi-valued configuration property', () => {
+    expect(formatConfigProperties()).toContain(
       'copy.exclude      yes           Glob patterns for files or directories to exclude from copy candidates during new and run-hook copy.',
     )
   })
@@ -45,13 +46,19 @@ describe('repository configuration read and write', () => {
     })
   })
 
-  it('stores and reads single and multi-valued configuration properties', async () => {
+  it('stores and reads a single-valued configuration property', async () => {
     await withTempRepo(async ({ repoPath }) => {
       await setConfigValue('worktrees.dir', '../trees', repoPath)
+
+      await expect(getConfigValues('worktrees.dir', repoPath)).resolves.toEqual(['../trees'])
+    })
+  })
+
+  it('stores and reads multi-valued configuration properties', async () => {
+    await withTempRepo(async ({ repoPath }) => {
       await addConfigValue('reviewers', 'alice', repoPath)
       await addConfigValue('reviewers', 'bob', repoPath)
 
-      await expect(getConfigValues('worktrees.dir', repoPath)).resolves.toEqual(['../trees'])
       await expect(getConfigValues('reviewers', repoPath)).resolves.toEqual(['alice', 'bob'])
     })
   })
