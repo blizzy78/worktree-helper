@@ -100,19 +100,43 @@ describe('copy hook replay execution', () => {
 })
 
 describe('post-create hook replay behavior', () => {
-  it('replays post-create hooks in the requested directory', async () => {
+  it('replays post-create hooks from the requested directory', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
-      await addConfigValue('hook.post-create', 'pwd > hook-pwd && echo first > hook-output', repoPath)
+      await addConfigValue('hook.post-create', 'pwd > hook-pwd', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayPostCreateHook(targetDir, capture.context)
+
+      await expect(readTextFile(path.join(targetDir, 'hook-pwd'))).resolves.toBe(`${targetDir}\n`)
+    })
+  })
+
+  it('replays post-create hooks in order using bash semantics', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('hook.post-create', 'echo first > hook-output', repoPath)
       await addConfigValue('hook.post-create', 'false || echo second >> hook-output', repoPath)
       const capture = createOutputCapture(repoPath)
 
       await replayPostCreateHook(targetDir, capture.context)
 
-      expect(capture.stdout).toContain('Running post-create hooks')
-      await expect(readTextFile(path.join(targetDir, 'hook-pwd'))).resolves.toBe(`${targetDir}\n`)
       await expect(readTextFile(path.join(targetDir, 'hook-output'))).resolves.toBe('first\nsecond\n')
+    })
+  })
+
+  it('writes progress output when replaying post-create hooks', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('hook.post-create', 'true', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayPostCreateHook(targetDir, capture.context)
+
+      expect(capture.stdout).toContain('Running post-create hooks')
     })
   })
 

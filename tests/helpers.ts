@@ -5,13 +5,13 @@ import { runCLI } from '../src/cli.js'
 import { runGit } from '../src/git.js'
 import type { CommandContext, OutputWriter } from '../src/types.js'
 
-export interface CLIResult {
+interface CLIResult {
   exitCode: number
   stderr: string
   stdout: string
 }
 
-export interface OutputCapture {
+interface OutputCapture {
   readonly context: CommandContext
   readonly stderr: string
   readonly stdout: string

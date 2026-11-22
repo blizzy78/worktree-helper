@@ -214,7 +214,7 @@ describe('CLI merged command wiring', () => {
 })
 
 describe('CLI run-hook command wiring', () => {
-  it('captures copy hook output through run-hook copy', async () => {
+  it('writes copy hook progress to stdout through run-hook copy', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
@@ -228,7 +228,7 @@ describe('CLI run-hook command wiring', () => {
     })
   })
 
-  it('captures post-create hook output through run-hook post-create', async () => {
+  it('writes post-create hook status to stdout through run-hook post-create', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })

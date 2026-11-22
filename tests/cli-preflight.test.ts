@@ -7,15 +7,15 @@ import { invokeCLI, withTempDir } from './helpers.js'
 
 describe('CLI repository preflight outside a git repository', () => {
   it.each([
-    ['ls'],
-    ['new', 'alpha'],
-    ['merged'],
-    ['rm', 'alpha'],
-    ['config', 'get', 'worktrees.dir'],
-    ['config', 'set', 'worktrees.dir', '../trees'],
-    ['config', 'add', 'copy.include', 'notes.local'],
-    ['config', 'unset', 'worktrees.dir'],
-  ])('fails %s with repository preflight outside a git repository', async (...argv) => {
+    [['ls']],
+    [['new', 'alpha']],
+    [['merged']],
+    [['rm', 'alpha']],
+    [['config', 'get', 'worktrees.dir']],
+    [['config', 'set', 'worktrees.dir', '../trees']],
+    [['config', 'add', 'copy.include', 'notes.local']],
+    [['config', 'unset', 'worktrees.dir']],
+  ])('fails %s with repository preflight outside a git repository', async (argv) => {
     await withTempDir(async (rootPath) => {
       const result = await invokeCLI(argv, rootPath)
 

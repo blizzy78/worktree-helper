@@ -34,7 +34,7 @@ describe('worktree removal behavior', () => {
     })
   })
 
-  it('fails to delete an unmerged branch unless force is enabled', async () => {
+  it('fails to delete an unmerged branch without force', async () => {
     await withTempRepo(async ({ repoPath }) => {
       await createUnmergedBranchWorktree(repoPath)
 

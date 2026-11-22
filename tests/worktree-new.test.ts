@@ -57,7 +57,7 @@ describe('worktree creation basics', () => {
   })
 })
 
-describe('worktree creation hooks and source revisions', () => {
+describe('worktree creation post-create hooks', () => {
   it('does not print a no-op hook message when no post-create hooks are configured', async () => {
     await withTempRepo(async ({ repoPath }) => {
       const capture = createOutputCapture(repoPath)
@@ -68,18 +68,38 @@ describe('worktree creation hooks and source revisions', () => {
     })
   })
 
-  it('runs post-create hooks once from the new worktree using bash semantics', async () => {
+  it('runs post-create hooks from the new worktree directory', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
-      await addConfigValue('hook.post-create', 'pwd > hook-pwd && echo first >> hook-output', repoPath)
-      await addConfigValue('hook.post-create', 'false || echo second >> hook-output', repoPath)
+      await addConfigValue('hook.post-create', 'pwd > hook-pwd', repoPath)
       const capture = createOutputCapture(repoPath)
 
       await createWorktree('alpha', undefined, capture.context)
 
       const worktreePath = path.join(rootPath, 'alpha')
-      expect(capture.stdout).toContain('Running post-create hooks')
       await expect(readTextFile(path.join(worktreePath, 'hook-pwd'))).resolves.toBe(`${worktreePath}\n`)
-      await expect(readTextFile(path.join(worktreePath, 'hook-output'))).resolves.toBe('first\nsecond\n')
+    })
+  })
+
+  it('runs post-create hooks once in order using bash semantics', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await addConfigValue('hook.post-create', 'echo first >> hook-output', repoPath)
+      await addConfigValue('hook.post-create', 'false || echo second >> hook-output', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await createWorktree('alpha', undefined, capture.context)
+
+      await expect(readTextFile(path.join(rootPath, 'alpha', 'hook-output'))).resolves.toBe('first\nsecond\n')
+    })
+  })
+
+  it('writes progress output when running post-create hooks', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await addConfigValue('hook.post-create', 'true', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await createWorktree('alpha', undefined, capture.context)
+
+      expect(capture.stdout).toContain('Running post-create hooks')
     })
   })
 
@@ -110,7 +130,9 @@ describe('worktree creation hooks and source revisions', () => {
       expect(capture.stdout).toContain('before-fail')
     })
   })
+})
 
+describe('worktree creation source revisions', () => {
   it('fails early when the requested source branch point does not exist', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       await expect(createWorktree('topic', 'missing-base', { cwd: repoPath })).rejects.toThrow(
@@ -138,7 +160,7 @@ describe('worktree creation hooks and source revisions', () => {
 })
 
 describe('worktree creation relative worktrees directory', () => {
-  it('creates sibling worktrees from inside a linked worktree when worktrees.dir is relative', async () => {
+  it('resolves a relative worktrees directory from the linked worktree root', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       await setConfigValue('worktrees.dir', '../trees', repoPath)
       const alphaPath = await createWorktree('alpha', undefined, { cwd: repoPath })
