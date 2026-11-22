@@ -308,10 +308,16 @@ describe('worktree-helper CLI merged command validation', () => {
     ['negative', '-1'],
     ['non-integer', '1.5'],
     ['non-numeric', 'invalid'],
+    ['decimal', '1.0'],
+    ['exponential', '1e2'],
+    ['hexadecimal', '0x10'],
+    ['whitespace-padded', ' 5 '],
+    ['unsafe integer', '9007199254740992'],
+    ['oversized', '1e30'],
   ])('rejects a %s search limit', (_label, value) => {
     const result = runInTempDir(`
 ${initializeRepositoryScript()}
-node "$WTH_CLI" merged --number=${value}
+node "$WTH_CLI" merged --number="${value}"
 `)
 
     expect(result.status).toBe(1)

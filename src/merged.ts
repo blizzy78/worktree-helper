@@ -146,7 +146,7 @@ function parseMergedSearchLimit(value: string | number | undefined) {
 
   const parsed = Number(value)
 
-  if (!Number.isInteger(parsed) || parsed < 1) {
+  if ((typeof value === 'string' && !/^\d+$/u.test(value)) || !Number.isSafeInteger(parsed) || parsed < 1) {
     throw new UserError(`merged requires -n, --number to be a positive integer or "all": ${value}`)
   }
 
