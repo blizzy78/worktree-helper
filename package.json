@@ -15,7 +15,6 @@
     "build": "rollup -c",
     "postbuild": "shx chmod +x dist/worktree-helper.js",
     "lint": "eslint . && tsc --noEmit",
-    "pretest": "pnpm build",
     "test": "vitest run"
   },
   "dependencies": {

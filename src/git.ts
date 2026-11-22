@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 
 import { UserError } from './errors.js'
-import type { CommandResult } from './types.js'
+import type { CommandResult, OutputWriter } from './types.js'
 
 interface RunGitOptions {
   allowFailure?: boolean
@@ -14,6 +14,8 @@ interface RunShellCommandOptions {
   cwd?: string
   env?: NodeJS.ProcessEnv
   mirrorOutput?: boolean
+  stderr?: OutputWriter
+  stdout?: OutputWriter
 }
 
 export const DEFAULT_WORKTREES_DIR = '..'
@@ -33,6 +35,8 @@ export async function runBashCommand(command: string, options: RunShellCommandOp
     cwd: options.cwd,
     env: options.env,
     mirrorOutput: options.mirrorOutput,
+    stderr: options.stderr,
+    stdout: options.stdout,
   })
 
   if (!options.allowFailure && result.exitCode !== 0) {
@@ -118,8 +122,17 @@ function formatShellError(command: string, result: CommandResult) {
 async function runCommand(
   command: string,
   args: string[],
-  options: { cwd?: string; env?: NodeJS.ProcessEnv; mirrorOutput?: boolean } = {},
+  options: {
+    cwd?: string
+    env?: NodeJS.ProcessEnv
+    mirrorOutput?: boolean
+    stderr?: OutputWriter
+    stdout?: OutputWriter
+  } = {},
 ) {
+  const stdoutWriter = options.stdout ?? process.stdout
+  const stderrWriter = options.stderr ?? process.stderr
+
   const child = spawn(command, args, {
     cwd: options.cwd,
     env: options.env,
@@ -136,7 +149,7 @@ async function runCommand(
     stdout += chunk
 
     if (options.mirrorOutput) {
-      process.stdout.write(chunk)
+      stdoutWriter.write(chunk)
     }
   })
 
@@ -144,7 +157,7 @@ async function runCommand(
     stderr += chunk
 
     if (options.mirrorOutput) {
-      process.stderr.write(chunk)
+      stderrWriter.write(chunk)
     }
   })
 

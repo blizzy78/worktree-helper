@@ -9,7 +9,7 @@ import { defineConfig } from 'rollup'
 const externalModules = new Set([...builtinModules, ...builtinModules.map((moduleName) => `node:${moduleName}`)])
 
 export default defineConfig({
-	input: 'src/cli.ts',
+	input: 'src/main.ts',
 	output: {
 		banner: '#!/usr/bin/env node',
 		file: 'dist/worktree-helper.js',

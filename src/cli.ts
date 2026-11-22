@@ -1,27 +1,46 @@
-import { Command } from 'commander'
+import { Command, CommanderError } from 'commander'
 
 import { addConfigValue, formatConfigProperties, getConfigValues, removeConfigValue, setConfigValue } from './config.js'
 import { UserError } from './errors.js'
 import { ensureInsideGitRepository } from './git.js'
 import { replayCopyHook, replayPostCreateHook } from './hooks.js'
 import { formatMergedBranchStatuses, getMergedBranchStatuses } from './merged.js'
+import type { CommandContext, OutputWriter } from './types.js'
 import { createWorktree, formatWorktreeList, listWorktrees, removeWorktree } from './worktrees.js'
 
-async function main() {
+interface ResolvedCommandContext {
+  cwd?: string
+  stderr: OutputWriter
+  stdout: OutputWriter
+}
+
+export async function runCLI(argv: string[], context: CommandContext = {}) {
+  const resolvedContext = {
+    cwd: context.cwd,
+    stderr: context.stderr ?? process.stderr,
+    stdout: context.stdout ?? process.stdout,
+  } satisfies ResolvedCommandContext
+
+  const program = createProgram(resolvedContext)
+
   try {
-    await run()
+    await program.parseAsync(argv, { from: 'user' })
+    return 0
   } catch (error) {
+    if (error instanceof CommanderError) {
+      return error.exitCode
+    }
+
     if (error instanceof UserError) {
-      process.stderr.write(`${error.message}\n`)
-      process.exitCode = 1
-      return
+      resolvedContext.stderr.write(`${error.message}\n`)
+      return 1
     }
 
     throw error
   }
 }
 
-async function run() {
+function createProgram(context: ResolvedCommandContext) {
   const program = new Command()
   const repositoryIndependentCommands = new Set<Command>()
 
@@ -30,22 +49,35 @@ async function run() {
     .description('Manage git worktrees with repository-scoped configuration')
     .showHelpAfterError()
     .showSuggestionAfterError()
+    .exitOverride()
+    .configureOutput({
+      writeErr: (str) => {
+        context.stderr.write(str)
+      },
+      writeOut: (str) => {
+        context.stdout.write(str)
+      },
+    })
 
-  configureConfigCommands(program, repositoryIndependentCommands)
-  configureWorktreeCommands(program)
+  configureConfigCommands(program, repositoryIndependentCommands, context)
+  configureWorktreeCommands(program, context)
 
   program.hook('preAction', async (_thisCommand, actionCommand) => {
     if (repositoryIndependentCommands.has(actionCommand)) {
       return
     }
 
-    await ensureInsideGitRepository()
+    await ensureInsideGitRepository(context.cwd)
   })
 
-  await program.parseAsync(process.argv)
+  return program
 }
 
-function configureConfigCommands(program: Command, repositoryIndependentCommands: Set<Command>) {
+function configureConfigCommands(
+  program: Command,
+  repositoryIndependentCommands: Set<Command>,
+  context: ResolvedCommandContext,
+) {
   const configCommand = program.command('config').description('Read and update worktree-helper configuration')
 
   configCommand
@@ -54,7 +86,7 @@ function configureConfigCommands(program: Command, repositoryIndependentCommands
     .argument('<key>', 'configuration property name')
     .argument('<value>', 'configuration property value')
     .action(async (key: string, value: string) => {
-      await setConfigValue(key, value)
+      await setConfigValue(key, value, context.cwd)
     })
 
   configCommand
@@ -62,8 +94,8 @@ function configureConfigCommands(program: Command, repositoryIndependentCommands
     .description('Read a repository-scoped configuration value')
     .argument('<key>', 'configuration property name')
     .action(async (key: string) => {
-      const values = await getConfigValues(key)
-      writeLines(values)
+      const values = await getConfigValues(key, context.cwd)
+      writeLines(values, context.stdout)
     })
 
   configCommand
@@ -72,7 +104,7 @@ function configureConfigCommands(program: Command, repositoryIndependentCommands
     .argument('<key>', 'configuration property name')
     .argument('<value>', 'configuration property value')
     .action(async (key: string, value: string) => {
-      await addConfigValue(key, value)
+      await addConfigValue(key, value, context.cwd)
     })
 
   configCommand
@@ -80,20 +112,20 @@ function configureConfigCommands(program: Command, repositoryIndependentCommands
     .description('Unset a repository-scoped configuration property')
     .argument('<key>', 'configuration property name')
     .action(async (key: string) => {
-      await removeConfigValue(key)
+      await removeConfigValue(key, context.cwd)
     })
 
   const propsCommand = configCommand
     .command('props')
     .description('List recognized configuration properties')
     .action(() => {
-      process.stdout.write(`${formatConfigProperties()}\n`)
+      context.stdout.write(`${formatConfigProperties()}\n`)
     })
 
   repositoryIndependentCommands.add(propsCommand)
 }
 
-function configureWorktreeCommands(program: Command) {
+function configureWorktreeCommands(program: Command, context: ResolvedCommandContext) {
   const runHookCommand = program.command('run-hook').description('Run a named hook on demand')
 
   runHookCommand
@@ -105,7 +137,7 @@ function configureWorktreeCommands(program: Command) {
       '\nFiles replace files, preserving source symlinks. Existing directories merge, following directory symlinks on either side.\nCyclic directory merges and overwrites of a source symlink target fail.',
     )
     .action(async (directory: string) => {
-      await replayCopyHook(directory)
+      await replayCopyHook(directory, context)
     })
 
   runHookCommand
@@ -113,7 +145,7 @@ function configureWorktreeCommands(program: Command) {
     .description('Run post-create commands')
     .argument('<directory>', 'directory to run commands in')
     .action(async (directory: string) => {
-      await replayPostCreateHook(directory)
+      await replayPostCreateHook(directory, context)
     })
 
   program
@@ -122,16 +154,16 @@ function configureWorktreeCommands(program: Command) {
     .argument('<branch>', 'branch to create')
     .option('--from <commit-ish>', 'commit-ish to branch from')
     .action(async (branch: string, options: { from?: string }) => {
-      const worktreePath = await createWorktree(branch, options.from)
-      process.stdout.write(`Created worktree for branch ${branch} in ${worktreePath}\n`)
+      const worktreePath = await createWorktree(branch, options.from, context)
+      context.stdout.write(`Created worktree for branch ${branch} in ${worktreePath}\n`)
     })
 
   program
     .command('ls')
     .description('List worktrees in the current repository')
     .action(async () => {
-      const worktrees = await listWorktrees()
-      process.stdout.write(`${formatWorktreeList(worktrees)}\n`)
+      const worktrees = await listWorktrees(context.cwd)
+      context.stdout.write(`${formatWorktreeList(worktrees)}\n`)
     })
 
   program
@@ -140,9 +172,9 @@ function configureWorktreeCommands(program: Command) {
     .option('-n, --number <number>', 'maximum target branch commits to check (default: 50, use "all" for no cap)')
     .argument('[branches...]', 'optional local branches to compare against')
     .action(async (branches: string[], options: { number?: string }) => {
-      const statuses = await getMergedBranchStatuses(branches, undefined, options.number)
+      const statuses = await getMergedBranchStatuses(branches, context.cwd, options.number)
 
-      process.stdout.write(`${formatMergedBranchStatuses(statuses)}\n`)
+      context.stdout.write(`${formatMergedBranchStatuses(statuses)}\n`)
     })
 
   program
@@ -153,21 +185,20 @@ function configureWorktreeCommands(program: Command) {
     .option('-f, --force', 'force removal of dirty or locked worktrees')
     .action(async (branch: string, options: { deleteBranch?: boolean; force?: boolean }) => {
       const result = await removeWorktree(branch, {
+        cwd: context.cwd,
         deleteBranch: options.deleteBranch,
         force: options.force,
       })
 
       if (result.branchDeleted) {
-        process.stdout.write(`Deleted worktree ${result.path} and branch ${branch}\n`)
+        context.stdout.write(`Deleted worktree ${result.path} and branch ${branch}\n`)
         return
       }
 
-      process.stdout.write(`Deleted worktree ${result.path} for branch ${branch}\n`)
+      context.stdout.write(`Deleted worktree ${result.path} for branch ${branch}\n`)
     })
 }
 
-function writeLines(values: string[]) {
-  process.stdout.write(`${values.join('\n')}\n`)
+function writeLines(values: string[], stdout: OutputWriter) {
+  stdout.write(`${values.join('\n')}\n`)
 }
-
-void main()

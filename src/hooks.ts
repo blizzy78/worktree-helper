@@ -6,44 +6,48 @@ import path from 'node:path'
 import { getCopyExcludePatterns, getCopyIncludePatterns, getPostCreateHooks } from './config.js'
 import { UserError } from './errors.js'
 import { getCurrentWorktreeRoot, runBashCommand } from './git.js'
+import type { CommandContext } from './types.js'
 
 const INTERNAL_COPY_EXCLUDES = ['.git', '.git/**']
 
-export async function runWorktreeCreatedHooks(targetPath: string, cwd?: string) {
-  await runConfiguredCopy(targetPath, cwd)
-  await runConfiguredPostCreateHooks(targetPath, cwd)
+export async function runWorktreeCreatedHooks(targetPath: string, context: CommandContext = {}) {
+  await runConfiguredCopy(targetPath, context)
+  await runConfiguredPostCreateHooks(targetPath, context)
 }
 
-export async function replayPostCreateHook(directory: string, cwd?: string) {
-  const targetPath = await resolveReplayDirectory(directory, cwd)
+export async function replayPostCreateHook(directory: string, context: CommandContext = {}) {
+  const targetPath = await resolveReplayDirectory(directory, context.cwd)
 
-  await runConfiguredPostCreateHooks(targetPath, cwd, 'No post-create hooks configured')
+  await runConfiguredPostCreateHooks(targetPath, context, 'No post-create hooks configured')
 }
 
-export async function replayCopyHook(directory: string, cwd?: string) {
-  const targetPath = await resolveReplayDirectory(directory, cwd)
+export async function replayCopyHook(directory: string, context: CommandContext = {}) {
+  const targetPath = await resolveReplayDirectory(directory, context.cwd)
 
-  await runConfiguredCopy(targetPath, cwd)
+  await runConfiguredCopy(targetPath, context)
 }
 
-async function runConfiguredPostCreateHooks(targetPath: string, cwd?: string, emptyMessage?: string) {
-  const commands = await getPostCreateHooks(cwd)
+async function runConfiguredPostCreateHooks(targetPath: string, context: CommandContext, emptyMessage?: string) {
+  const commands = await getPostCreateHooks(context.cwd)
+  const stdout = context.stdout ?? process.stdout
 
   if (commands.length === 0) {
     if (emptyMessage) {
-      process.stdout.write(`${emptyMessage}\n`)
+      stdout.write(`${emptyMessage}\n`)
     }
 
     return
   }
 
-  process.stdout.write('Running post-create hooks\n')
+  stdout.write('Running post-create hooks\n')
 
   for (const command of commands) {
     const result = await runBashCommand(command, {
       allowFailure: true,
       cwd: targetPath,
       mirrorOutput: true,
+      stderr: context.stderr,
+      stdout,
     })
 
     if (result.exitCode !== 0) {
@@ -52,11 +56,11 @@ async function runConfiguredPostCreateHooks(targetPath: string, cwd?: string, em
   }
 }
 
-async function runConfiguredCopy(targetRoot: string, cwd?: string) {
+async function runConfiguredCopy(targetRoot: string, context: CommandContext) {
   const [sourceRoot, includePatterns, excludePatterns] = await Promise.all([
-    getCurrentWorktreeRoot(cwd),
-    getCopyIncludePatterns(cwd),
-    getCopyExcludePatterns(cwd),
+    getCurrentWorktreeRoot(context.cwd),
+    getCopyIncludePatterns(context.cwd),
+    getCopyExcludePatterns(context.cwd),
   ])
 
   if (includePatterns.length === 0) {
@@ -69,7 +73,8 @@ async function runConfiguredCopy(targetRoot: string, cwd?: string) {
     return
   }
 
-  process.stdout.write('Copying files\n')
+  const stdout = context.stdout ?? process.stdout
+  stdout.write('Copying files\n')
 
   for (const relativePath of sourcePaths) {
     const sourcePath = path.join(sourceRoot, relativePath)

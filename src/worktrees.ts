@@ -13,7 +13,7 @@ import {
   runGit,
 } from './git.js'
 import { runWorktreeCreatedHooks } from './hooks.js'
-import type { WorktreeInfo } from './types.js'
+import type { CommandContext, WorktreeInfo } from './types.js'
 
 interface RemoveWorktreeOptions {
   cwd?: string
@@ -31,7 +31,9 @@ export async function listWorktrees(cwd?: string) {
   return parseWorktreeList(result.stdout)
 }
 
-export async function createWorktree(branch: string, from: string | undefined, cwd?: string) {
+export async function createWorktree(branch: string, from?: string, context: CommandContext = {}) {
+  const { cwd } = context
+
   await ensureBranchNameIsValid(branch, cwd)
   await ensureBranchDoesNotExist(branch, cwd)
 
@@ -50,7 +52,7 @@ export async function createWorktree(branch: string, from: string | undefined, c
   }
 
   await runGit(args, { cwd })
-  await runWorktreeCreatedHooks(targetPath, cwd)
+  await runWorktreeCreatedHooks(targetPath, context)
   return targetPath
 }
 

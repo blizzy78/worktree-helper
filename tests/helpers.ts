@@ -1,62 +1,34 @@
-import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import fs from 'node:fs/promises'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-interface ScriptResult {
+import { runCLI } from '../src/cli.js'
+import { runGit } from '../src/git.js'
+import type { CommandContext, OutputWriter } from '../src/types.js'
+
+export interface CLIResult {
+  exitCode: number
   stderr: string
-  status: number | null
   stdout: string
 }
 
-interface RunScriptOptions {
-  strict?: boolean
+export interface OutputCapture {
+  readonly context: CommandContext
+  readonly stderr: string
+  readonly stdout: string
 }
 
-const cliPath = fileURLToPath(new URL('../dist/worktree-helper.js', import.meta.url))
-
-export function initializeRepositoryScript(extra = '') {
-  return [
-    'mkdir -p "$WTH_TEST_ROOT/repo"',
-    'cd "$WTH_TEST_ROOT/repo"',
-    'git init -b main >/dev/null',
-    'git config user.name tester',
-    'git config user.email tester@example.com',
-    'echo initial > README.md',
-    'git add README.md',
-    'git commit -m init >/dev/null',
-    extra,
-  ]
-    .filter((line) => line.length > 0)
-    .join('\n')
+export interface TempRepo {
+  readonly repoPath: string
+  readonly rootPath: string
 }
 
-export function runInTempDir(script: string, options: RunScriptOptions = {}) {
-  const testRoot = mkdtempSync('/tmp/worktree-helper-test-')
-  const strictPrefix = options.strict === false ? '' : 'set -euo pipefail\n'
-  const fullScript = [strictPrefix, 'export WTH_CLI="$WTH_CLI_PATH"', script].join('\n')
-
-  mkdirSync(path.join(testRoot, 'home'), { recursive: true })
-  mkdirSync(path.join(testRoot, 'xdg'), { recursive: true })
+export async function withTempDir<T>(callback: (rootPath: string) => Promise<T>) {
+  const rootPath = await fs.mkdtemp('/tmp/worktree-helper-test-')
 
   try {
-    const result = spawnSync('bash', ['-lc', fullScript], {
-      cwd: testRoot,
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        GIT_CONFIG_NOSYSTEM: '1',
-        HOME: path.join(testRoot, 'home'),
-        WTH_CLI_PATH: cliPath,
-        WTH_TEST_ROOT: testRoot,
-        XDG_CONFIG_HOME: path.join(testRoot, 'xdg'),
-      },
-      maxBuffer: 10 * 1024 * 1024,
-    })
-
-    return normalizeSpawnResult(result)
+    return await callback(rootPath)
   } finally {
-    rmSync(testRoot, {
+    await fs.rm(rootPath, {
       force: true,
       maxRetries: 3,
       recursive: true,
@@ -65,10 +37,102 @@ export function runInTempDir(script: string, options: RunScriptOptions = {}) {
   }
 }
 
-function normalizeSpawnResult(result: SpawnSyncReturns<string>) {
+export async function withTempRepo<T>(callback: (repo: TempRepo) => Promise<T>) {
+  return await withTempDir(async (rootPath) => {
+    const repoPath = path.join(rootPath, 'repo')
+
+    await fs.mkdir(repoPath, { recursive: true })
+    await git(['init', '-b', 'main'], repoPath)
+    await git(['config', 'user.name', 'tester'], repoPath)
+    await git(['config', 'user.email', 'tester@example.com'], repoPath)
+    await commitFile(repoPath, 'README.md', 'initial\n', 'init')
+
+    return await callback({ repoPath, rootPath } satisfies TempRepo)
+  })
+}
+
+export function createOutputCapture(cwd?: string) {
+  let stdout = ''
+  let stderr = ''
+
+  const stdoutWriter = {
+    write(chunk: string) {
+      stdout += chunk
+    },
+  } satisfies OutputWriter
+
+  const stderrWriter = {
+    write(chunk: string) {
+      stderr += chunk
+    },
+  } satisfies OutputWriter
+
+  const context = {
+    cwd,
+    stderr: stderrWriter,
+    stdout: stdoutWriter,
+  } satisfies CommandContext
+
   return {
-    status: result.status,
-    stderr: result.stderr,
-    stdout: result.stdout,
-  } satisfies ScriptResult
+    context,
+    get stderr() {
+      return stderr
+    },
+    get stdout() {
+      return stdout
+    },
+  } satisfies OutputCapture
+}
+
+export async function invokeCLI(argv: string[], cwd?: string) {
+  const capture = createOutputCapture(cwd)
+  const exitCode = await runCLI(argv, capture.context)
+
+  return {
+    exitCode,
+    stderr: capture.stderr,
+    stdout: capture.stdout,
+  } satisfies CLIResult
+}
+
+export async function git(args: string[], cwd: string) {
+  const result = await runGit(args, { cwd })
+  return result.stdout.trim()
+}
+
+export async function gitExitCode(args: string[], cwd: string) {
+  const result = await runGit(args, { allowFailure: true, cwd })
+  return result.exitCode
+}
+
+export async function branchExists(branch: string, cwd: string) {
+  return (await gitExitCode(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], cwd)) === 0
+}
+
+export async function commitFile(repoPath: string, relativePath: string, content: string, message: string) {
+  await writeTextFile(path.join(repoPath, relativePath), content)
+  await git(['add', relativePath], repoPath)
+  await git(['commit', '-m', message], repoPath)
+}
+
+export async function writeTextFile(filePath: string, content: string) {
+  await fs.mkdir(path.dirname(filePath), { recursive: true })
+  await fs.writeFile(filePath, content, 'utf8')
+}
+
+export async function readTextFile(filePath: string) {
+  return await fs.readFile(filePath, 'utf8')
+}
+
+export async function pathExists(targetPath: string) {
+  try {
+    await fs.lstat(targetPath)
+    return true
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      return false
+    }
+
+    throw error
+  }
 }

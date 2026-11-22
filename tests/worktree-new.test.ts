@@ -1,0 +1,228 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+
+import { describe, expect, it } from 'vitest'
+
+import { addConfigValue, setConfigValue } from '../src/config.js'
+import { UserError } from '../src/errors.js'
+import { createWorktree } from '../src/worktrees.js'
+import {
+  commitFile,
+  createOutputCapture,
+  git,
+  pathExists,
+  readTextFile,
+  withTempRepo,
+  writeTextFile,
+} from './helpers.js'
+
+describe('worktree creation basics', () => {
+  it('creates a new worktree from the current HEAD when from is omitted', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const createdPath = await createWorktree('feature/demo', undefined, { cwd: repoPath })
+      const expectedPath = path.join(rootPath, 'feature/demo')
+
+      expect(createdPath).toBe(expectedPath)
+      await expect(pathExists(expectedPath)).resolves.toBe(true)
+      await expect(git(['branch', '--show-current'], expectedPath)).resolves.toBe('feature/demo')
+
+      const [worktreeHead, sourceHead] = await Promise.all([
+        git(['rev-parse', 'HEAD'], expectedPath),
+        git(['rev-parse', 'HEAD'], repoPath),
+      ])
+
+      expect(worktreeHead).toBe(sourceHead)
+    })
+  })
+
+  it('fails early when the branch already exists', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await git(['branch', 'alpha'], repoPath)
+
+      await expect(createWorktree('alpha', undefined, { cwd: repoPath })).rejects.toThrow(
+        new UserError('local branch already exists: alpha'),
+      )
+      await expect(pathExists(path.join(rootPath, 'alpha'))).resolves.toBe(false)
+    })
+  })
+
+  it('does not copy files when no copy.include patterns are configured', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
+
+      await createWorktree('alpha', undefined, { cwd: repoPath })
+
+      await expect(pathExists(path.join(rootPath, 'alpha', 'notes.local'))).resolves.toBe(false)
+    })
+  })
+})
+
+describe('worktree creation hooks and source revisions', () => {
+  it('does not print a no-op hook message when no post-create hooks are configured', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const capture = createOutputCapture(repoPath)
+
+      await createWorktree('alpha', undefined, capture.context)
+
+      expect(capture.stdout).not.toContain('No post-create hooks configured')
+    })
+  })
+
+  it('runs post-create hooks once from the new worktree using bash semantics', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await addConfigValue('hook.post-create', 'pwd > hook-pwd && echo first >> hook-output', repoPath)
+      await addConfigValue('hook.post-create', 'false || echo second >> hook-output', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await createWorktree('alpha', undefined, capture.context)
+
+      const worktreePath = path.join(rootPath, 'alpha')
+      expect(capture.stdout).toContain('Running post-create hooks')
+      await expect(readTextFile(path.join(worktreePath, 'hook-pwd'))).resolves.toBe(`${worktreePath}\n`)
+      await expect(readTextFile(path.join(worktreePath, 'hook-output'))).resolves.toBe('first\nsecond\n')
+    })
+  })
+
+  it('copies configured files before running post-create hooks', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await writeTextFile(path.join(repoPath, 'settings.local'), 'local-settings\n')
+      await addConfigValue('copy.include', 'settings.local', repoPath)
+      await addConfigValue('hook.post-create', 'cat settings.local > hook-settings', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await createWorktree('alpha', undefined, capture.context)
+
+      await expect(readTextFile(path.join(rootPath, 'alpha', 'hook-settings'))).resolves.toBe('local-settings\n')
+    })
+  })
+
+  it('fails when a post-create hook command exits non-zero', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await addConfigValue('hook.post-create', 'echo before-fail', repoPath)
+      await addConfigValue('hook.post-create', 'exit 7', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await expect(createWorktree('alpha', undefined, capture.context)).rejects.toThrow(
+        new UserError('post-create hook failed with exit code 7: exit 7'),
+      )
+
+      expect(capture.stdout).toContain('Running post-create hooks')
+      expect(capture.stdout).toContain('before-fail')
+    })
+  })
+
+  it('fails early when the requested source branch point does not exist', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await expect(createWorktree('topic', 'missing-base', { cwd: repoPath })).rejects.toThrow(
+        new UserError('source branch point does not exist: missing-base'),
+      )
+      await expect(pathExists(path.join(rootPath, 'topic'))).resolves.toBe(false)
+    })
+  })
+
+  it('creates a new worktree from the requested commit-ish', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await git(['branch', 'seed'], repoPath)
+      await commitFile(repoPath, 'README.md', 'initial\nsecond\n', 'second')
+
+      await createWorktree('topic', 'seed', { cwd: repoPath })
+
+      const [worktreeHead, seedHead] = await Promise.all([
+        git(['rev-parse', 'HEAD'], path.join(rootPath, 'topic')),
+        git(['rev-parse', 'seed'], repoPath),
+      ])
+
+      expect(worktreeHead).toBe(seedHead)
+    })
+  })
+})
+
+describe('worktree creation relative worktrees directory', () => {
+  it('creates sibling worktrees from inside a linked worktree when worktrees.dir is relative', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await setConfigValue('worktrees.dir', '../trees', repoPath)
+      const alphaPath = await createWorktree('alpha', undefined, { cwd: repoPath })
+
+      const betaPath = await createWorktree('beta', undefined, { cwd: alphaPath })
+      const expectedBetaPath = path.join(rootPath, 'trees', 'trees', 'beta')
+
+      expect(betaPath).toBe(expectedBetaPath)
+      await expect(pathExists(expectedBetaPath)).resolves.toBe(true)
+    })
+  })
+
+  it('creates worktrees from the main repository inside a relative worktrees directory', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await setConfigValue('worktrees.dir', '../trees', repoPath)
+
+      const alphaPath = await createWorktree('alpha', undefined, { cwd: repoPath })
+      const expectedPath = path.join(rootPath, 'trees', 'alpha')
+
+      expect(alphaPath).toBe(expectedPath)
+      await expect(pathExists(expectedPath)).resolves.toBe(true)
+      await expect(pathExists(path.join(repoPath, 'trees', 'alpha'))).resolves.toBe(false)
+    })
+  })
+
+  it('resolves a relative worktrees directory from the linked worktree root even in nested subdirectories', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await setConfigValue('worktrees.dir', '../trees', repoPath)
+      const alphaPath = await createWorktree('alpha', undefined, { cwd: repoPath })
+      const nestedDir = path.join(alphaPath, 'deep', 'nested')
+      await fs.mkdir(nestedDir, { recursive: true })
+
+      const betaPath = await createWorktree('beta', undefined, { cwd: nestedDir })
+      const expectedPath = path.join(rootPath, 'trees', 'trees', 'beta')
+
+      expect(betaPath).toBe(expectedPath)
+      await expect(pathExists(expectedPath)).resolves.toBe(true)
+      await expect(pathExists(path.join(alphaPath, 'deep', 'trees', 'beta'))).resolves.toBe(false)
+    })
+  })
+
+  it('resolves a relative worktrees directory from the main worktree root even in nested subdirectories', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const nestedDir = path.join(repoPath, 'sub', 'dir')
+      await fs.mkdir(nestedDir, { recursive: true })
+      await setConfigValue('worktrees.dir', '../trees', repoPath)
+
+      const alphaPath = await createWorktree('alpha', undefined, { cwd: nestedDir })
+      const expectedPath = path.join(rootPath, 'trees', 'alpha')
+
+      expect(alphaPath).toBe(expectedPath)
+      await expect(pathExists(expectedPath)).resolves.toBe(true)
+      await expect(pathExists(path.join(repoPath, 'sub', 'trees', 'alpha'))).resolves.toBe(false)
+    })
+  })
+})
+
+describe('worktree creation absolute worktrees directory', () => {
+  it('creates worktrees inside an absolute worktrees directory from inside a linked worktree', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const absoluteDir = path.join(rootPath, 'abs-trees')
+      await fs.mkdir(absoluteDir, { recursive: true })
+      await setConfigValue('worktrees.dir', absoluteDir, repoPath)
+      const alphaPath = await createWorktree('alpha', undefined, { cwd: repoPath })
+
+      const betaPath = await createWorktree('beta', undefined, { cwd: alphaPath })
+      const expectedPath = path.join(absoluteDir, 'beta')
+
+      expect(betaPath).toBe(expectedPath)
+      await expect(pathExists(expectedPath)).resolves.toBe(true)
+    })
+  })
+
+  it('creates worktrees from the main repository inside an absolute worktrees directory', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const absoluteDir = path.join(rootPath, 'abs-trees')
+      await fs.mkdir(absoluteDir, { recursive: true })
+      await setConfigValue('worktrees.dir', absoluteDir, repoPath)
+
+      const alphaPath = await createWorktree('alpha', undefined, { cwd: repoPath })
+      const expectedPath = path.join(absoluteDir, 'alpha')
+
+      expect(alphaPath).toBe(expectedPath)
+      await expect(pathExists(expectedPath)).resolves.toBe(true)
+    })
+  })
+})
