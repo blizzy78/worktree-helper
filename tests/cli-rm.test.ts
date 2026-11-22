@@ -34,20 +34,22 @@ test ! -d "$WTH_TEST_ROOT/alpha"
     expect(result.stdout).toContain('and branch alpha')
   })
 
-  it('fails to delete an unmerged branch with -B unless --force is used', () => {
-    const result = runInTempDir(
-      `
+  it('removes the worktree and leaves an unmerged branch intact when -B fails without --force', () => {
+    const result = runInTempDir(`
 ${initializeRepositoryScript()}
 node "$WTH_CLI" new alpha
 echo alpha >> "$WTH_TEST_ROOT/alpha/README.md"
 git -C "$WTH_TEST_ROOT/alpha" add README.md
 git -C "$WTH_TEST_ROOT/alpha" commit -m alpha >/dev/null
-node "$WTH_CLI" rm -B alpha
-`,
-      { strict: false },
-    )
+status=0
+node "$WTH_CLI" rm -B alpha || status=$?
+printf 'EXIT_CODE=%s\n' "$status"
+test ! -d "$WTH_TEST_ROOT/alpha"
+git show-ref --verify --quiet refs/heads/alpha
+`)
 
-    expect(result.status).toBe(1)
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain('EXIT_CODE=1')
     expect(result.stderr).toContain('not fully merged')
   })
 })

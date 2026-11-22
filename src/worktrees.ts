@@ -15,6 +15,17 @@ import {
 import { runWorktreeCreatedHooks } from './hooks.js'
 import type { WorktreeInfo } from './types.js'
 
+interface RemoveWorktreeOptions {
+  cwd?: string
+  deleteBranch?: boolean
+  force?: boolean
+}
+
+interface RemoveWorktreeResult {
+  branchDeleted: boolean
+  path: string
+}
+
 export async function listWorktrees(cwd?: string) {
   const result = await runGit(['worktree', 'list', '--porcelain', '-z'], { cwd })
   return parseWorktreeList(result.stdout)
@@ -49,7 +60,11 @@ async function ensureBranchDoesNotExist(branch: string, cwd?: string) {
   }
 }
 
-export async function removeWorktree(branch: string, force = false, cwd?: string) {
+export async function removeWorktree(branch: string, options: RemoveWorktreeOptions = {}) {
+  const cwd = options.cwd
+  const force = options.force ?? false
+  const shouldDeleteBranch = options.deleteBranch ?? false
+
   await ensureLocalBranchExists(branch, cwd)
 
   const worktrees = await listWorktrees(cwd)
@@ -81,10 +96,18 @@ export async function removeWorktree(branch: string, force = false, cwd?: string
   args.push(target.path)
 
   await runGit(args, { cwd })
-  return target.path
+
+  if (shouldDeleteBranch) {
+    await deleteBranch(branch, force, cwd)
+  }
+
+  return {
+    branchDeleted: shouldDeleteBranch,
+    path: target.path,
+  } satisfies RemoveWorktreeResult
 }
 
-export async function deleteBranch(branch: string, force = false, cwd?: string) {
+async function deleteBranch(branch: string, force: boolean, cwd?: string) {
   await runGit(['branch', force ? '-D' : '-d', branch], { cwd })
 }
 

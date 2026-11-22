@@ -5,7 +5,7 @@ import { UserError } from './errors.js'
 import { ensureInsideGitRepository } from './git.js'
 import { replayCopyHook, replayPostCreateHook } from './hooks.js'
 import { formatMergedBranchStatuses, getMergedBranchStatuses } from './merged.js'
-import { createWorktree, deleteBranch, formatWorktreeList, listWorktrees, removeWorktree } from './worktrees.js'
+import { createWorktree, formatWorktreeList, listWorktrees, removeWorktree } from './worktrees.js'
 
 async function main() {
   try {
@@ -168,15 +168,17 @@ function configureWorktreeCommands(program: Command) {
     .option('-f, --force', 'force removal of dirty or locked worktrees')
     .action(async (branch: string, options: { deleteBranch?: boolean; force?: boolean }) => {
       await runRepositoryCommand(async () => {
-        const removedPath = await removeWorktree(branch, options.force)
+        const result = await removeWorktree(branch, {
+          deleteBranch: options.deleteBranch,
+          force: options.force,
+        })
 
-        if (options.deleteBranch) {
-          await deleteBranch(branch, options.force)
-          process.stdout.write(`Deleted worktree ${removedPath} and branch ${branch}\n`)
+        if (result.branchDeleted) {
+          process.stdout.write(`Deleted worktree ${result.path} and branch ${branch}\n`)
           return
         }
 
-        process.stdout.write(`Deleted worktree ${removedPath} for branch ${branch}\n`)
+        process.stdout.write(`Deleted worktree ${result.path} for branch ${branch}\n`)
       })
     })
 }
