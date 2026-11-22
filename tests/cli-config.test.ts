@@ -36,6 +36,19 @@ node "$WTH_CLI" config get worktrees.dir
     expect(result.stderr).toContain('current working directory is not inside a git repository')
   })
 
+  it('fails missing-argument validation before repository preflight outside a git repository', () => {
+    const result = runInTempDir(
+      `
+node "$WTH_CLI" config get
+`,
+      { strict: false },
+    )
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("error: missing required argument 'key'")
+    expect(result.stderr).not.toContain('current working directory is not inside a git repository')
+  })
+
   it('stores and reads multi-valued configuration properties', () => {
     const result = runInTempDir(`
 ${initializeRepositoryScript()}

@@ -253,6 +253,19 @@ node "$WTH_CLI" run-hook post-create --help
     expect(postCreateResult.status).toBe(0)
     expect(postCreateResult.stdout).toContain('Run post-create commands')
   })
+
+  it.each([
+    ['run-hook --help', 'Run a named hook on demand'],
+    ['run-hook copy --help', 'Copy files'],
+    ['run-hook post-create --help', 'Run post-create commands'],
+  ])('prints help for %s outside a git repository', (command, expectedHelp) => {
+    const result = runInTempDir(`
+node "$WTH_CLI" ${command}
+`)
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toContain(expectedHelp)
+  })
 })
 
 describe('worktree-helper CLI run-hook command target errors', () => {
@@ -309,6 +322,42 @@ node "$WTH_CLI" run-hook missing anything
     expect(result.stderr).toContain("error: unknown command 'missing'")
     expect(result.stderr).not.toContain('current working directory is not inside a git repository')
   })
+
+  it.each([
+    ['run-hook copy', "error: missing required argument 'directory'"],
+    ['run-hook post-create', "error: missing required argument 'directory'"],
+    ['run-hook copy target extra', 'error: too many arguments for'],
+  ])(
+    'fails argument validation before repository preflight for %s outside a git repository',
+    (command, expectedError) => {
+      const result = runInTempDir(
+        `
+node "$WTH_CLI" ${command}
+`,
+        { strict: false },
+      )
+
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain(expectedError)
+      expect(result.stderr).not.toContain('current working directory is not inside a git repository')
+    },
+  )
+
+  it.each(['run-hook post-create missing-dir', 'run-hook copy missing-dir'])(
+    'fails repository preflight before checking target existence for %s outside a git repository',
+    (command) => {
+      const result = runInTempDir(
+        `
+node "$WTH_CLI" ${command}
+`,
+        { strict: false },
+      )
+
+      expect(result.status).toBe(1)
+      expect(result.stderr).toContain('current working directory is not inside a git repository')
+      expect(result.stderr).not.toContain('directory does not exist')
+    },
+  )
 })
 
 describe('worktree-helper CLI run-hook command failure handling', () => {

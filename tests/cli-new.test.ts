@@ -239,3 +239,18 @@ test ! -d "$WTH_TEST_ROOT/repo/sub/trees/alpha"
     expect(result.stdout.trim()).toMatch(/\/trees\/alpha$/u)
   })
 })
+
+describe('worktree-helper CLI new command validation', () => {
+  it('fails missing-argument validation before repository preflight outside a git repository', () => {
+    const result = runInTempDir(
+      `
+node "$WTH_CLI" new
+`,
+      { strict: false },
+    )
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("error: missing required argument 'branch'")
+    expect(result.stderr).not.toContain('current working directory is not inside a git repository')
+  })
+})
