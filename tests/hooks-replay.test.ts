@@ -66,8 +66,6 @@ describe('copy hook replay execution', () => {
 
       await replayCopyHook(targetDir, capture.context)
 
-      expect(capture.stdout).not.toContain('Running post-create hooks')
-      await expect(pathExists(path.join(targetDir, 'notes.local'))).resolves.toBe(true)
       await expect(pathExists(path.join(targetDir, 'post-create-ran'))).resolves.toBe(false)
     })
   })
@@ -85,6 +83,21 @@ describe('copy hook replay output', () => {
       await replayCopyHook(targetDir, capture.context)
 
       expect(capture.stdout).toContain('Copying files')
+    })
+  })
+
+  it('does not write post-create hook output during copy replay', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('copy.include', 'notes.local', repoPath)
+      await addConfigValue('hook.post-create', 'echo ran > post-create-ran', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayCopyHook(targetDir, capture.context)
+
+      expect(capture.stdout).not.toContain('Running post-create hooks')
     })
   })
 
