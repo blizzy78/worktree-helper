@@ -5,13 +5,22 @@ import { describe, expect, it, vi } from 'vitest'
 import { withTempDirectory } from '../src/temp-paths.js'
 
 describe('scoped temporary directories', () => {
-  it('removes the directory after returning the callback result', async () => {
-    const directory = await withTempDirectory('wth-test-', (directory) => {
+  it('removes the directory when the callback completes', async () => {
+    let activeDirectory = ''
+
+    await withTempDirectory('wth-test-', (directory) => {
+      activeDirectory = directory
       expect(existsSync(directory)).toBe(true)
-      return Promise.resolve(directory)
+      return Promise.resolve()
     })
 
-    expect(existsSync(directory)).toBe(false)
+    expect(existsSync(activeDirectory)).toBe(false)
+  })
+
+  it('returns the callback result', async () => {
+    const result = await withTempDirectory('wth-test-', () => Promise.resolve('callback result'))
+
+    expect(result).toBe('callback result')
   })
 
   it('removes the directory when the callback rejects', async () => {
