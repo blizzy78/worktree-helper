@@ -46,6 +46,17 @@ node "$WTH_CLI" merged copied
     expect(result.stdout).not.toContain('main')
   })
 
+  it('deduplicates requested targets and excludes the current branch', () => {
+    const result = runInTempDir(`
+${initializeRepositoryScript()}
+git branch target
+node "$WTH_CLI" merged target main target
+`)
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toBe('\u001B[32mtarget\u001B[0m  \u001B[32mexact\u001B[0m\n')
+  })
+
   it('computes the comparison base per target branch', () => {
     const result = runInTempDir(`
 ${initializeRepositoryScript()}
@@ -277,5 +288,38 @@ node "$WTH_CLI" merged existing missing
 
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('local branch does not exist: missing')
+  })
+})
+
+describe('worktree-helper CLI merged command validation', () => {
+  it.each(['0', '-1', '1.5', 'invalid'])('rejects an invalid search limit (%s)', (value) => {
+    const result = runInTempDir(`
+${initializeRepositoryScript()}
+node "$WTH_CLI" merged --number=${value}
+`)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(`merged requires -n, --number to be a positive integer or "all": ${value}`)
+  })
+
+  it('requires the current worktree to be on a local branch', () => {
+    const result = runInTempDir(`
+${initializeRepositoryScript()}
+git checkout --detach >/dev/null
+node "$WTH_CLI" merged
+`)
+
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain('merged requires the current worktree to be on a local branch')
+  })
+
+  it('reports when there are no other local branches', () => {
+    const result = runInTempDir(`
+${initializeRepositoryScript()}
+node "$WTH_CLI" merged
+`)
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toBe('No other local branches to compare\n')
   })
 })

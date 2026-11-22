@@ -4,7 +4,7 @@ import { addConfigValue, formatConfigProperties, getConfigValues, removeConfigVa
 import { UserError } from './errors.js'
 import { ensureInsideGitRepository } from './git.js'
 import { replayCopyHook, replayPostCreateHook } from './hooks.js'
-import { ALL_MERGED_HISTORY, formatMergedBranchStatuses, getMergedBranchStatuses } from './merged.js'
+import { formatMergedBranchStatuses, getMergedBranchStatuses } from './merged.js'
 import { createWorktree, deleteBranch, formatWorktreeList, listWorktrees, removeWorktree } from './worktrees.js'
 
 async function main() {
@@ -154,12 +154,7 @@ function configureWorktreeCommands(program: Command) {
     .argument('[branches...]', 'optional local branches to compare against')
     .action(async (branches: string[], options: { number?: string }) => {
       await runRepositoryCommand(async () => {
-        const statuses = await getMergedBranchStatuses(branches, undefined, parseMergedSearchLimit(options.number))
-
-        if (statuses.length === 0) {
-          process.stdout.write('No other local branches to compare\n')
-          return
-        }
+        const statuses = await getMergedBranchStatuses(branches, undefined, options.number)
 
         process.stdout.write(`${formatMergedBranchStatuses(statuses)}\n`)
       })
@@ -184,24 +179,6 @@ function configureWorktreeCommands(program: Command) {
         process.stdout.write(`Deleted worktree ${removedPath} for branch ${branch}\n`)
       })
     })
-}
-
-function parseMergedSearchLimit(value: string | undefined) {
-  if (value === undefined) {
-    return undefined
-  }
-
-  if (value === ALL_MERGED_HISTORY) {
-    return ALL_MERGED_HISTORY
-  }
-
-  const parsed = Number(value)
-
-  if (!Number.isInteger(parsed) || parsed < 1) {
-    throw new UserError(`merged requires -n, --number to be a positive integer or "all": ${value}`)
-  }
-
-  return parsed
 }
 
 function writeLines(values: string[]) {

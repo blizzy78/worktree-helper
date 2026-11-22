@@ -1,4 +1,7 @@
 import { rmSync } from 'node:fs'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 
 type CleanupSignal = 'SIGINT' | 'SIGTERM'
 
@@ -11,17 +14,24 @@ const SIGNAL_EXIT_CODES = {
 const tempPathsToClean = new Set<string>()
 let tempPathCleanupHooksInstalled = false
 
-export function registerTempPathForCleanup(tempPath: string) {
-  tempPathsToClean.add(tempPath)
+export async function withTempDirectory<T>(prefix: string, callback: (directory: string) => Promise<T>): Promise<T> {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), prefix))
+  tempPathsToClean.add(directory)
   installTempPathCleanupHooks()
+
+  try {
+    return await callback(directory)
+  } finally {
+    try {
+      await fs.rm(directory, { force: true, recursive: true })
+    } finally {
+      tempPathsToClean.delete(directory)
+      maybeRemoveTempPathCleanupHooks()
+    }
+  }
 }
 
-export function unregisterTempPathForCleanup(tempPath: string) {
-  tempPathsToClean.delete(tempPath)
-  maybeRemoveTempPathCleanupHooks()
-}
-
-export function cleanupRegisteredTempPathsSync() {
+function cleanupRegisteredTempPathsSync() {
   for (const tempPath of tempPathsToClean) {
     try {
       rmSync(tempPath, {

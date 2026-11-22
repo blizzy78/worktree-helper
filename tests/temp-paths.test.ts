@@ -1,69 +1,61 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
+import { existsSync } from 'node:fs'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import {
-  cleanupRegisteredTempPathsSync,
-  registerTempPathForCleanup,
-  unregisterTempPathForCleanup,
-} from '../src/temp-paths.js'
+import { withTempDirectory } from '../src/temp-paths.js'
 
-describe('core helpers temp path cleanup', () => {
-  it('cleans registered temp directories synchronously', () => {
-    const tempDirectory = mkdtempSync('/tmp/worktree-helper-temp-')
-    registerTempPathForCleanup(tempDirectory)
-
-    cleanupRegisteredTempPathsSync()
-
-    expect(existsSync(tempDirectory)).toBe(false)
-  })
-
-  it('cleans registered temp files synchronously', () => {
-    const tempDirectory = mkdtempSync('/tmp/worktree-helper-temp-')
-    const tempFile = path.join(tempDirectory, 'temp.txt')
-    writeFileSync(tempFile, 'temp', 'utf8')
-
-    registerTempPathForCleanup(tempFile)
-
-    try {
-      cleanupRegisteredTempPathsSync()
-
-      expect(existsSync(tempFile)).toBe(false)
-      expect(existsSync(tempDirectory)).toBe(true)
-    } finally {
-      rmSync(tempDirectory, { force: true, recursive: true })
-    }
-  })
-
-  it('does not remove unregistered temp directories during cleanup', () => {
-    const tempDirectory = mkdtempSync('/tmp/worktree-helper-temp-')
-    registerTempPathForCleanup(tempDirectory)
-    unregisterTempPathForCleanup(tempDirectory)
-
-    try {
-      cleanupRegisteredTempPathsSync()
-
-      expect(existsSync(tempDirectory)).toBe(true)
-    } finally {
-      rmSync(tempDirectory, { force: true, recursive: true })
-    }
-  })
-
-  it('cleans registered temp paths on SIGINT', () => {
-    const tempDirectory = mkdtempSync('/tmp/worktree-helper-temp-')
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code?: number | string | null) => {
-      throw new Error(`process.exit:${code ?? ''}`)
+describe('scoped temporary directories', () => {
+  it('removes the directory after returning the callback result', async () => {
+    const directory = await withTempDirectory('wth-test-', (directory) => {
+      expect(existsSync(directory)).toBe(true)
+      return Promise.resolve(directory)
     })
 
-    registerTempPathForCleanup(tempDirectory)
+    expect(existsSync(directory)).toBe(false)
+  })
+
+  it('removes the directory when the callback rejects', async () => {
+    let activeDirectory = ''
+    const failure = new Error('callback failed')
+
+    await expect(
+      withTempDirectory('wth-test-', (directory) => {
+        activeDirectory = directory
+        return Promise.reject(failure)
+      }),
+    ).rejects.toBe(failure)
+
+    expect(existsSync(activeDirectory)).toBe(false)
+  })
+
+  it.each([
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ] as const)('removes active directories synchronously on %s', async (signal, code) => {
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code) => {
+      throw new Error(`process.exit:${code}`)
+    })
 
     try {
-      expect(() => process.emit('SIGINT', 'SIGINT')).toThrow('process.exit:130')
-      expect(existsSync(tempDirectory)).toBe(false)
+      await withTempDirectory('wth-test-', (directory) => {
+        expect(() => process.emit(signal, signal)).toThrow(`process.exit:${code}`)
+        expect(existsSync(directory)).toBe(false)
+        return Promise.resolve()
+      })
     } finally {
       exitSpy.mockRestore()
-      cleanupRegisteredTempPathsSync()
     }
+  })
+
+  it('removes cleanup hooks after the last directory finishes', async () => {
+    const signals = ['exit', 'SIGINT', 'SIGTERM'] as const
+    const initialCounts = signals.map((signal) => process.listenerCount(signal))
+
+    await withTempDirectory('wth-test-', async () => {
+      await withTempDirectory('wth-test-', () => Promise.resolve())
+      expect(signals.map((signal) => process.listenerCount(signal))).toEqual(initialCounts.map((count) => count + 1))
+    })
+
+    expect(signals.map((signal) => process.listenerCount(signal))).toEqual(initialCounts)
   })
 })
