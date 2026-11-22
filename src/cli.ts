@@ -7,7 +7,22 @@ import { replayCopyHook, replayPostCreateHook } from './hooks.js'
 import { ALL_MERGED_HISTORY, formatMergedBranchStatuses, getMergedBranchStatuses } from './merged.js'
 import { createWorktree, deleteBranch, formatWorktreeList, listWorktrees, removeWorktree } from './worktrees.js'
 
-export async function run(argv: string[] = process.argv) {
+async function main() {
+  try {
+    await run()
+  } catch (error) {
+    if (error instanceof UserError) {
+      process.stderr.write(`${error.message}\n`)
+      process.exitCode = 1
+      return
+    }
+
+    throw error
+  }
+}
+
+async function run() {
+  const argv = process.argv
   await preflightSubcommandParse(argv)
 
   const program = new Command()
@@ -187,20 +202,6 @@ function parseMergedSearchLimit(value: string | undefined) {
   }
 
   return parsed
-}
-
-async function main() {
-  try {
-    await run()
-  } catch (error) {
-    if (error instanceof UserError) {
-      process.stderr.write(`${error.message}\n`)
-      process.exitCode = 1
-      return
-    }
-
-    throw error
-  }
 }
 
 function writeLines(values: string[]) {

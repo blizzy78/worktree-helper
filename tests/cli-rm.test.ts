@@ -10,7 +10,8 @@ node "$WTH_CLI" new alpha
 node "$WTH_CLI" rm alpha
 test ! -d "$WTH_TEST_ROOT/alpha"
 git show-ref --verify --quiet refs/heads/alpha
-node "$WTH_CLI" ls
+node "$WTH_CLI" ls > listing
+! grep -q alpha listing
 `)
 
     expect(result.status).toBe(0)
@@ -69,7 +70,7 @@ test ! -d "$WTH_TEST_ROOT/alpha"
     expect(result.stdout).toContain('and branch alpha')
   })
 
-  it('fails when removing a worktree that does not exist', () => {
+  it('fails when removing a missing local branch', () => {
     const result = runInTempDir(
       `
 ${initializeRepositoryScript()}

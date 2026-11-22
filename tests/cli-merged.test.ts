@@ -23,7 +23,7 @@ node "$WTH_CLI" merged
     )
   })
 
-  it('supports limiting merged checks to the requested local branches', () => {
+  it('supports limiting merge classification to the requested local branches', () => {
     const result = runInTempDir(`
 ${initializeRepositoryScript()}
 node "$WTH_CLI" new feature >/dev/null

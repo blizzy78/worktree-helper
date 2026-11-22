@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export interface ScriptResult {
+interface ScriptResult {
   stderr: string
   status: number | null
   stdout: string
@@ -70,5 +70,5 @@ function normalizeSpawnResult(result: SpawnSyncReturns<string>) {
     status: result.status,
     stderr: result.stderr,
     stdout: result.stdout,
-  }
+  } satisfies ScriptResult
 }

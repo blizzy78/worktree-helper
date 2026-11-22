@@ -73,8 +73,8 @@ export async function removeWorktree(branch: string, force = false, cwd?: string
     throw new UserError('cannot remove the main worktree')
   }
 
-  const effectiveCwd = cwd ?? process.cwd()
-  const [cwdPath, targetPath] = await Promise.all([fs.realpath(effectiveCwd), fs.realpath(target.path)])
+  const effectiveCWD = cwd ?? process.cwd()
+  const [cwdPath, targetPath] = await Promise.all([fs.realpath(effectiveCWD), fs.realpath(target.path)])
 
   if (isSameOrNestedPath(cwdPath, targetPath)) {
     throw new UserError(`current working directory is inside worktree: ${target.path}`)
@@ -117,7 +117,7 @@ export function formatWorktreeList(worktrees: WorktreeInfo[]) {
   )
 }
 
-export async function resolveWorktreePath(branch: string, cwd?: string) {
+async function resolveWorktreePath(branch: string, cwd?: string) {
   const [rootPath, configuredDirectory] = await Promise.all([getCurrentWorktreeRoot(cwd), getWorktreesDirectory(cwd)])
 
   return path.resolve(rootPath, configuredDirectory, branch)

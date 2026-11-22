@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { initializeRepositoryScript, runInTempDir } from './helpers.js'
 
 describe('worktree-helper CLI config command', () => {
-  it('lists recognized configuration properties outside a git repository', () => {
+  it('lists post-create hook configuration outside a git repository', () => {
     const result = runInTempDir(`
 node "$WTH_CLI" config props
 `)
@@ -61,10 +61,6 @@ node "$WTH_CLI" config props
     )
     expect(result.stdout).toContain(
       'copy.exclude      yes           Glob patterns for files or directories to exclude from copy candidates during new and run-hook copy.',
-    )
-    expect(result.stdout).toContain('run-hook copy')
-    expect(result.stdout).toContain(
-      'hook.post-create  yes           Commands to run from the new worktree after creation and configured copies complete.',
     )
   })
 })

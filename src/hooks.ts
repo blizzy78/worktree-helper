@@ -35,24 +35,14 @@ export async function runPostCreateHooks(
 }
 
 export async function replayPostCreateHook(directory: string, cwd?: string) {
-  const targetPath = path.resolve(cwd ?? process.cwd(), directory)
-  const stats = await getExistingDirectoryStats(targetPath, directory)
-
-  if (!stats.isDirectory()) {
-    throw new UserError(`not a directory: ${directory}`)
-  }
+  const targetPath = await resolveReplayDirectory(directory, cwd)
 
   const commands = await getPostCreateHooks(cwd)
   await runPostCreateHooks(targetPath, commands, { emptyMessage: 'No post-create hooks configured' })
 }
 
 export async function replayCopyHook(directory: string, cwd?: string) {
-  const targetPath = path.resolve(cwd ?? process.cwd(), directory)
-  const stats = await getExistingDirectoryStats(targetPath, directory)
-
-  if (!stats.isDirectory()) {
-    throw new UserError(`not a directory: ${directory}`)
-  }
+  const targetPath = await resolveReplayDirectory(directory, cwd)
 
   const [sourceRoot, includePatterns, excludePatterns] = await Promise.all([
     getCurrentWorktreeRoot(cwd),
@@ -61,6 +51,17 @@ export async function replayCopyHook(directory: string, cwd?: string) {
   ])
 
   await copyConfiguredSources(sourceRoot, targetPath, includePatterns, excludePatterns)
+}
+
+async function resolveReplayDirectory(directory: string, cwd?: string) {
+  const targetPath = path.resolve(cwd ?? process.cwd(), directory)
+  const stats = await getExistingDirectoryStats(targetPath, directory)
+
+  if (!stats.isDirectory()) {
+    throw new UserError(`not a directory: ${directory}`)
+  }
+
+  return targetPath
 }
 
 async function getExistingDirectoryStats(targetPath: string, directory: string) {

@@ -4,14 +4,13 @@ import { runGit } from './git.js'
 import { createMergeClassificationContext } from './merged-classification/context.js'
 import { classifyMergeStatus } from './merged-classification/orchestrator.js'
 import type { MergedStatusKind } from './merged-classification/types.js'
-export type { MergedStatusKind } from './merged-classification/types.js'
 
 const COLOR_RESET = '\u001B[0m'
 const COLOR_GREEN = '\u001B[32m'
 const COLOR_ORANGE = '\u001B[38;5;214m'
 const COLOR_RED = '\u001B[31m'
 
-export interface MergedBranchStatus {
+interface MergedBranchStatus {
   branch: string
   kind: MergedStatusKind
   searchLimit?: number

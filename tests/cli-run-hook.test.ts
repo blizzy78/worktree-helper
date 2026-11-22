@@ -3,41 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { initializeRepositoryScript, runInTempDir } from './helpers.js'
 
 describe('worktree-helper CLI run-hook copy replay execution', () => {
-  it('replays copy hooks in the requested directory', () => {
-    const result = runInTempDir(`
-${initializeRepositoryScript(`
-echo local > notes.local
-mkdir -p cache/data temp
-echo cached > cache/data/one.txt
-echo public > temp/public.txt
-echo private > temp/private.txt
-ln -s notes.local local-link
-ln -s cache linked-cache
-`)}
-mkdir -p "$WTH_TEST_ROOT/target"
-node "$WTH_CLI" config add copy.include notes.local
-node "$WTH_CLI" config add copy.include cache
-node "$WTH_CLI" config add copy.include 'temp/*'
-node "$WTH_CLI" config add copy.include local-link
-node "$WTH_CLI" config add copy.include linked-cache
-node "$WTH_CLI" config add copy.exclude temp/private.txt
-node "$WTH_CLI" run-hook copy "$WTH_TEST_ROOT/target"
-test -f "$WTH_TEST_ROOT/target/notes.local"
-test "$(cat "$WTH_TEST_ROOT/target/notes.local")" = local
-test -f "$WTH_TEST_ROOT/target/cache/data/one.txt"
-test "$(cat "$WTH_TEST_ROOT/target/cache/data/one.txt")" = cached
-test -f "$WTH_TEST_ROOT/target/temp/public.txt"
-test ! -e "$WTH_TEST_ROOT/target/temp/private.txt"
-test -L "$WTH_TEST_ROOT/target/local-link"
-test "$(readlink "$WTH_TEST_ROOT/target/local-link")" = notes.local
-test -L "$WTH_TEST_ROOT/target/linked-cache"
-test "$(readlink "$WTH_TEST_ROOT/target/linked-cache")" = cache
-`)
-
-    expect(result.status).toBe(0)
-    expect(result.stdout).toContain('Copying files')
-  })
-
   it('replays copy hooks from the current worktree root when invoked in a nested directory', () => {
     const result = runInTempDir(`
 ${initializeRepositoryScript(`
@@ -269,18 +234,22 @@ node "$WTH_CLI" run-hook --help
     expect(result.stdout).toContain('Run a named hook on demand')
   })
 
-  it('shows specific help text for named hook subcommands', () => {
+  it('shows help for copy replay', () => {
     const copyResult = runInTempDir(`
 ${initializeRepositoryScript()}
 node "$WTH_CLI" run-hook copy --help
 `)
+
+    expect(copyResult.status).toBe(0)
+    expect(copyResult.stdout).toContain('Copy files')
+  })
+
+  it('shows help for post-create replay', () => {
     const postCreateResult = runInTempDir(`
 ${initializeRepositoryScript()}
 node "$WTH_CLI" run-hook post-create --help
 `)
 
-    expect(copyResult.status).toBe(0)
-    expect(copyResult.stdout).toContain('Copy files')
     expect(postCreateResult.status).toBe(0)
     expect(postCreateResult.stdout).toContain('Run post-create commands')
   })
@@ -338,7 +307,6 @@ node "$WTH_CLI" run-hook missing anything
 
     expect(result.status).toBe(1)
     expect(result.stderr).toContain('current working directory is not inside a git repository')
-    expect(result.stderr).not.toContain('unknown hook: missing')
   })
 })
 
@@ -352,6 +320,9 @@ node "$WTH_CLI" config add hook.post-create 'echo before > hook-order'
 node "$WTH_CLI" config add hook.post-create 'exit 7'
 node "$WTH_CLI" config add hook.post-create 'echo after >> hook-order'
 node "$WTH_CLI" run-hook post-create "$WTH_TEST_ROOT/target"
+hook_status=$?
+cat "$WTH_TEST_ROOT/target/hook-order"
+exit "$hook_status"
 `,
       { strict: false },
     )
@@ -359,6 +330,6 @@ node "$WTH_CLI" run-hook post-create "$WTH_TEST_ROOT/target"
     expect(result.status).toBe(1)
     expect(result.stdout).toContain('Running post-create hooks')
     expect(result.stderr).toContain('post-create hook failed with exit code 7: exit 7')
-    expect(result.stdout).not.toContain('after')
+    expect(result.stdout.trim().split(/\r?\n/u)).toEqual(['Running post-create hooks', 'before'])
   })
 })

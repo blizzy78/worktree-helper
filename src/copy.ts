@@ -87,17 +87,19 @@ async function prepareCopyTarget(sourcePath: string, targetPath: string, activeD
     )
   }
 
-  if (sourceStats.isSymbolicLink()) {
-    if (sourceTargetStats && !targetStats.isSymbolicLink()) {
-      const [resolvedSource, resolvedTarget] = await Promise.all([fs.realpath(sourcePath), fs.realpath(targetPath)])
-
-      if (resolvedSource === resolvedTarget) {
-        throw new UserError(`cannot overwrite source symlink target: ${sourcePath} -> ${targetPath}`)
-      }
-    }
-
-    await fs.unlink(targetPath)
+  if (!sourceStats.isSymbolicLink()) {
+    return true
   }
+
+  if (sourceTargetStats && !targetStats.isSymbolicLink()) {
+    const [resolvedSource, resolvedTarget] = await Promise.all([fs.realpath(sourcePath), fs.realpath(targetPath)])
+
+    if (resolvedSource === resolvedTarget) {
+      throw new UserError(`cannot overwrite source symlink target: ${sourcePath} -> ${targetPath}`)
+    }
+  }
+
+  await fs.unlink(targetPath)
 
   return true
 }
@@ -150,7 +152,7 @@ function normalizeRelativePath(value: string) {
 }
 
 function pruneNestedPaths(paths: string[]) {
-  const sortedPaths = [...paths].sort(comparePathDepth)
+  const sortedPaths = paths.sort(comparePathDepth)
   const keptPaths: string[] = []
 
   for (const candidatePath of sortedPaths) {

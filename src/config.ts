@@ -2,7 +2,7 @@ import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
 import { DEFAULT_WORKTREES_DIR, runGit } from './git.js'
 
-export interface ConfigPropertyDefinition {
+interface ConfigPropertyDefinition {
   key: string
   multiValued: boolean
   purpose: string
@@ -31,10 +31,6 @@ const CONFIG_PROPERTIES = [
   },
 ] satisfies ConfigPropertyDefinition[]
 
-export function normalizeConfigKey(key: string): string {
-  return key.startsWith('wth.') ? key : `wth.${key}`
-}
-
 export function formatConfigProperties() {
   return formatColumns([
     ['key', 'multi-valued', 'purpose'],
@@ -46,11 +42,11 @@ export async function getConfigValues(key: string, cwd?: string) {
   const normalizedKey = normalizeConfigKey(key)
   const values = await readConfiguredValues(normalizedKey, cwd)
 
-  if (values !== null) {
-    return values
+  if (values === null) {
+    throw new UserError(`configuration property is not set: ${normalizedKey}`)
   }
 
-  throw new UserError(`configuration property is not set: ${normalizedKey}`)
+  return values
 }
 
 export async function setConfigValue(key: string, value: string, cwd?: string) {
@@ -100,9 +96,12 @@ export async function getPostCreateHooks(cwd?: string) {
   return getOptionalConfigValues('wth.hook.post-create', cwd)
 }
 
+function normalizeConfigKey(key: string): string {
+  return key.startsWith('wth.') ? key : `wth.${key}`
+}
+
 async function getOptionalConfigValues(key: string, cwd?: string) {
-  const normalizedKey = normalizeConfigKey(key)
-  const values = await readConfiguredValues(normalizedKey, cwd)
+  const values = await readConfiguredValues(key, cwd)
   return values ?? []
 }
 
@@ -112,11 +111,11 @@ async function readConfiguredValues(normalizedKey: string, cwd?: string) {
     cwd,
   })
 
-  if (result.exitCode === 0) {
-    return splitConfigValues(result.stdout)
+  if (result.exitCode !== 0) {
+    return null
   }
 
-  return null
+  return splitConfigValues(result.stdout)
 }
 
 function splitConfigValues(stdout: string) {

@@ -12,10 +12,11 @@ export async function classifyMergedWithChanges(context: MergeClassificationCont
 
   return false
 }
-async function mergeIntoTargetIsNoOp(currentBranch: string, targetBranch: string, cwd?: string) {
+
+async function mergeIntoTargetIsNoOp(currentBranch: string, targetCommit: string, cwd?: string) {
   const [targetTree, mergeResult] = await Promise.all([
-    revParse(`${targetBranch}^{tree}`, cwd),
-    runGit(['merge-tree', '--write-tree', targetBranch, currentBranch], {
+    revParse(`${targetCommit}^{tree}`, cwd),
+    runGit(['merge-tree', '--write-tree', targetCommit, currentBranch], {
       allowFailure: true,
       cwd,
     }),

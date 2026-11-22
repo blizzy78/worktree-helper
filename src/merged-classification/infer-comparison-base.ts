@@ -6,7 +6,7 @@ interface BaseCandidate {
   strategy: 'fork-point' | 'merge-base'
 }
 
-export interface ComparisonBaseContext {
+interface ComparisonBaseContext {
   currentBranch: string
   cwd?: string
   targetBranch: string
@@ -44,26 +44,26 @@ export async function inferComparisonBase(context: ComparisonBaseContext) {
     })
   }
 
-  if (candidates.length > 0) {
-    candidates.sort((left, right) => {
-      const depthDifference = right.depth - left.depth
-
-      if (depthDifference !== 0) {
-        return depthDifference
-      }
-
-      if (left.strategy === right.strategy) {
-        return left.base.localeCompare(right.base)
-      }
-
-      return left.strategy === 'fork-point' ? -1 : 1
-    })
-
-    return candidates[0]?.base ?? currentHead
+  if (candidates.length === 0) {
+    const firstParent = await tryResolveSingleLine(['rev-parse', `${context.currentBranch}^`], context.cwd)
+    return firstParent && firstParent !== currentHead ? firstParent : currentHead
   }
 
-  const firstParent = await tryResolveSingleLine(['rev-parse', `${context.currentBranch}^`], context.cwd)
-  return firstParent && firstParent !== currentHead ? firstParent : currentHead
+  candidates.sort((left, right) => {
+    const depthDifference = right.depth - left.depth
+
+    if (depthDifference !== 0) {
+      return depthDifference
+    }
+
+    if (left.strategy === right.strategy) {
+      return left.base.localeCompare(right.base)
+    }
+
+    return left.strategy === 'fork-point' ? -1 : 1
+  })
+
+  return candidates[0]?.base ?? currentHead
 }
 
 async function revParse(revision: string, cwd?: string) {

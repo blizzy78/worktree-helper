@@ -3,13 +3,13 @@ import { spawn } from 'node:child_process'
 import { UserError } from './errors.js'
 import type { CommandResult } from './types.js'
 
-export interface RunGitOptions {
+interface RunGitOptions {
   allowFailure?: boolean
   cwd?: string
   env?: NodeJS.ProcessEnv
 }
 
-export interface RunShellCommandOptions {
+interface RunShellCommandOptions {
   allowFailure?: boolean
   cwd?: string
   env?: NodeJS.ProcessEnv

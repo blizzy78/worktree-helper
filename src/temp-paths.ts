@@ -1,10 +1,12 @@
 import { rmSync } from 'node:fs'
 
-const TEMP_PATH_CLEANUP_SIGNALS: NodeJS.Signals[] = ['SIGINT', 'SIGTERM']
+type CleanupSignal = 'SIGINT' | 'SIGTERM'
+
+const TEMP_PATH_CLEANUP_SIGNALS: CleanupSignal[] = ['SIGINT', 'SIGTERM']
 const SIGNAL_EXIT_CODES = {
   SIGINT: 130,
   SIGTERM: 143,
-} satisfies Partial<Record<NodeJS.Signals, number>>
+} satisfies Record<CleanupSignal, number>
 
 const tempPathsToClean = new Set<string>()
 let tempPathCleanupHooksInstalled = false
@@ -20,9 +22,7 @@ export function unregisterTempPathForCleanup(tempPath: string) {
 }
 
 export function cleanupRegisteredTempPathsSync() {
-  const tempPaths = [...tempPathsToClean]
-
-  for (const tempPath of tempPaths) {
+  for (const tempPath of tempPathsToClean) {
     try {
       rmSync(tempPath, {
         force: true,
@@ -66,12 +66,7 @@ function maybeRemoveTempPathCleanupHooks() {
   }
 }
 
-function handleTempPathCleanupSignal(signal: NodeJS.Signals) {
+function handleTempPathCleanupSignal(signal: CleanupSignal) {
   cleanupRegisteredTempPathsSync()
-  process.exit(getSignalExitCode(signal))
-}
-
-function getSignalExitCode(signal: NodeJS.Signals) {
-  const exitCode = (SIGNAL_EXIT_CODES as Partial<Record<NodeJS.Signals, number>>)[signal]
-  return exitCode ?? 1
+  process.exit(SIGNAL_EXIT_CODES[signal])
 }

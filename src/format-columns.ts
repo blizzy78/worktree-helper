@@ -33,10 +33,10 @@ function visiblePadding(value: string) {
 }
 
 function getVisibleLength(value: string) {
-  return stripAnsi(value).length
+  return stripANSI(value).length
 }
 
-function stripAnsi(value: string) {
+function stripANSI(value: string) {
   let strippedValue = ''
 
   for (let index = 0; index < value.length; index += 1) {
@@ -45,13 +45,13 @@ function stripAnsi(value: string) {
       continue
     }
 
-    index = skipAnsiSequence(value, index + 2)
+    index = skipANSISequence(value, index + 2)
   }
 
   return strippedValue
 }
 
-function skipAnsiSequence(value: string, startIndex: number) {
+function skipANSISequence(value: string, startIndex: number) {
   let index = startIndex
 
   while (index < value.length) {

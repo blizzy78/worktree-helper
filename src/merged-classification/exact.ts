@@ -42,6 +42,7 @@ export async function classifyExactMerge(context: MergeClassificationContext) {
     unregisterTempPathForCleanup(tempDirectory)
   }
 }
+
 async function commitContainsPatchExactly(commit: string, patchPath: string, env: NodeJS.ProcessEnv, cwd?: string) {
   await runGit(['read-tree', `${commit}^{tree}`], { cwd, env })
 
