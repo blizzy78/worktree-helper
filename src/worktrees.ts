@@ -1,8 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-import { getCopyExcludePatterns, getCopyIncludePatterns, getPostCreateHooks, getWorktreesDirectory } from './config.js'
-import { copyConfiguredSources } from './copy.js'
+import { getWorktreesDirectory } from './config.js'
 import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
 import {
@@ -13,7 +12,7 @@ import {
   localBranchExists,
   runGit,
 } from './git.js'
-import { runPostCreateHooks } from './hooks.js'
+import { runWorktreeCreatedHooks } from './hooks.js'
 import type { WorktreeInfo } from './types.js'
 
 export async function listWorktrees(cwd?: string) {
@@ -29,13 +28,7 @@ export async function createWorktree(branch: string, from: string | undefined, c
     await ensureRevisionExists(from, cwd)
   }
 
-  const [targetPath, sourceRoot, includePatterns, excludePatterns, postCreateHooks] = await Promise.all([
-    resolveWorktreePath(branch, cwd),
-    getCurrentWorktreeRoot(cwd),
-    getCopyIncludePatterns(cwd),
-    getCopyExcludePatterns(cwd),
-    getPostCreateHooks(cwd),
-  ])
+  const targetPath = await resolveWorktreePath(branch, cwd)
 
   await fs.mkdir(path.dirname(targetPath), { recursive: true })
 
@@ -46,8 +39,7 @@ export async function createWorktree(branch: string, from: string | undefined, c
   }
 
   await runGit(args, { cwd })
-  await copyConfiguredSources(sourceRoot, targetPath, includePatterns, excludePatterns)
-  await runPostCreateHooks(targetPath, postCreateHooks)
+  await runWorktreeCreatedHooks(targetPath, cwd)
   return targetPath
 }
 

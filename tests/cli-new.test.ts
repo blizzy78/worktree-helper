@@ -81,6 +81,19 @@ second"
     expect(/Running post-create hooks/gu.exec(result.stdout)).toBeTruthy()
   })
 
+  it('copies configured files before running post-create hooks', () => {
+    const result = runInTempDir(`
+${initializeRepositoryScript()}
+echo local-settings > settings.local
+node "$WTH_CLI" config add copy.include settings.local
+node "$WTH_CLI" config add hook.post-create 'cat settings.local > hook-settings'
+node "$WTH_CLI" new alpha
+test "$(cat "$WTH_TEST_ROOT/alpha/hook-settings")" = local-settings
+`)
+
+    expect(result.status).toBe(0)
+  })
+
   it('fails when a post-create hook command exits non-zero', () => {
     const result = runInTempDir(
       `
