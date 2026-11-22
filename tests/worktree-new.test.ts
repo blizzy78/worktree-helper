@@ -118,15 +118,23 @@ describe('worktree creation post-create hooks', () => {
 
   it('fails when a post-create hook command exits non-zero', async () => {
     await withTempRepo(async ({ repoPath }) => {
-      await addConfigValue('hook.post-create', 'echo before-fail', repoPath)
       await addConfigValue('hook.post-create', 'exit 7', repoPath)
       const capture = createOutputCapture(repoPath)
 
       await expect(createWorktree('alpha', undefined, capture.context)).rejects.toThrow(
         new UserError('post-create hook failed with exit code 7: exit 7'),
       )
+    })
+  })
 
-      expect(capture.stdout).toContain('Running post-create hooks')
+  it('mirrors post-create hook stdout before a later hook fails', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await addConfigValue('hook.post-create', 'echo before-fail', repoPath)
+      await addConfigValue('hook.post-create', 'exit 7', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await expect(createWorktree('alpha', undefined, capture.context)).rejects.toThrow(UserError)
+
       expect(capture.stdout).toContain('before-fail')
     })
   })

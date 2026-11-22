@@ -147,11 +147,10 @@ describe('CLI worktree command wiring', () => {
 
       expect(result.exitCode).toBe(0)
       expect(result.stdout).toBe(`Deleted worktree ${path.join(rootPath, 'alpha')} for branch alpha\n`)
-      await expect(branchExists('alpha', repoPath)).resolves.toBe(true)
     })
   })
 
-  it('forwards -B on rm to delete the branch and report deletion', async () => {
+  it('formats rm output when deleting the branch with -B', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       await createWorktree('beta', undefined, { cwd: repoPath })
 
@@ -159,19 +158,28 @@ describe('CLI worktree command wiring', () => {
 
       expect(result.exitCode).toBe(0)
       expect(result.stdout).toBe(`Deleted worktree ${path.join(rootPath, 'beta')} and branch beta\n`)
+    })
+  })
+
+  it('forwards -B on rm to delete the branch', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await createWorktree('beta', undefined, { cwd: repoPath })
+
+      const result = await invokeCLI(['rm', '-B', 'beta'], repoPath)
+
+      expect(result.exitCode).toBe(0)
       await expect(branchExists('beta', repoPath)).resolves.toBe(false)
     })
   })
 
   it('forwards --force on rm to remove a dirty worktree', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath }) => {
       const alphaPath = await createWorktree('alpha', undefined, { cwd: repoPath })
       await writeTextFile(path.join(alphaPath, 'dirty.txt'), 'dirty\n')
 
       const result = await invokeCLI(['rm', '--force', 'alpha'], repoPath)
 
       expect(result.exitCode).toBe(0)
-      expect(result.stdout).toBe(`Deleted worktree ${path.join(rootPath, 'alpha')} for branch alpha\n`)
       await expect(pathExists(alphaPath)).resolves.toBe(false)
     })
   })

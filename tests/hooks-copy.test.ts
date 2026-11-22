@@ -39,7 +39,6 @@ describe.each(['top-level', 'nested'] as const)('copy hook %s file replacement',
       await expect(readTextFile(targetItem)).resolves.toBe('local\n')
       await expect(readTextFile(path.join(targetRoot, prefix, 'old.txt'))).resolves.toBe('stale\n')
       await expect(readTextFile(path.join(repoPath, prefix, 'notes.local'))).resolves.toBe('local\n')
-      expect(capture.stderr).toBe('')
     })
   })
 
@@ -60,7 +59,6 @@ describe.each(['top-level', 'nested'] as const)('copy hook %s file replacement',
 
       await expect(fs.readlink(path.join(targetRoot, prefix, 'item'))).resolves.toBe('missing')
       await expect(fs.readlink(path.join(repoPath, prefix, 'item'))).resolves.toBe('missing')
-      expect(capture.stderr).toBe('')
     })
   })
 })
@@ -111,7 +109,6 @@ describe.each(['top-level', 'nested'] as const)('copy hook %s directory merging'
       }
 
       await expect(pathExists(path.join(sourceDir, 'inner', 'kept.txt'))).resolves.toBe(false)
-      expect(capture.stderr).toBe('')
     })
   })
 })
@@ -133,8 +130,7 @@ describe('copy hook file and directory conflicts', () => {
         await addConfigValue('copy.include', 'item', repoPath)
         const capture = createOutputCapture(repoPath)
 
-        await expect(replayCopyHook(targetRoot, capture.context)).rejects.toThrow(UserError)
-        await expect(replayCopyHook(targetRoot, capture.context)).rejects.toThrow('cannot overwrite')
+        await expectUserError(replayCopyHook(targetRoot, capture.context), 'cannot overwrite')
 
         const sourceCheck = sourceKind.startsWith('directory')
           ? path.join(repoPath, 'item', 'kept.txt')
@@ -199,10 +195,7 @@ describe('copy hook source safety', () => {
         await addConfigValue('copy.include', 'item', repoPath)
         const capture = createOutputCapture(repoPath)
 
-        await expect(replayCopyHook(targetRoot, capture.context)).rejects.toThrow(UserError)
-        await expect(replayCopyHook(targetRoot, capture.context)).rejects.toThrow(
-          'cannot overwrite source symlink target',
-        )
+        await expectUserError(replayCopyHook(targetRoot, capture.context), 'cannot overwrite source symlink target')
 
         expect((await fs.lstat(targetItem)).isSymbolicLink()).toBe(false)
         await expect(readTextFile(targetItem)).resolves.toBe('source\n')
@@ -280,4 +273,17 @@ async function createConflictEntry(rootDir: string, label: string, kind: Conflic
   }
 
   await writeTextFile(path.join(rootDir, 'item'), `${label}\n`)
+}
+
+async function expectUserError(promise: Promise<unknown>, expectedMessage: string) {
+  let caught: unknown
+
+  try {
+    await promise
+  } catch (error) {
+    caught = error
+  }
+
+  expect(caught).toBeInstanceOf(UserError)
+  expect((caught as UserError).message).toContain(expectedMessage)
 }

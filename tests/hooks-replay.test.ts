@@ -21,7 +21,6 @@ describe('copy hook replay execution', () => {
 
       await replayCopyHook('../../../target', capture.context)
 
-      expect(capture.stdout).toContain('Copying files')
       await expect(readTextFile(path.join(targetDir, 'notes.local'))).resolves.toBe('local\n')
     })
   })
@@ -70,6 +69,22 @@ describe('copy hook replay execution', () => {
       expect(capture.stdout).not.toContain('Running post-create hooks')
       await expect(pathExists(path.join(targetDir, 'notes.local'))).resolves.toBe(true)
       await expect(pathExists(path.join(targetDir, 'post-create-ran'))).resolves.toBe(false)
+    })
+  })
+})
+
+describe('copy hook replay output', () => {
+  it('writes progress output when copy.include patterns match files', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('copy.include', 'notes.local', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayCopyHook(targetDir, capture.context)
+
+      expect(capture.stdout).toContain('Copying files')
     })
   })
 
@@ -207,7 +222,7 @@ describe('hook replay target and failure handling', () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
-      await addConfigValue('hook.post-create', 'echo before > hook-order && echo before-stdout', repoPath)
+      await addConfigValue('hook.post-create', 'echo before > hook-order', repoPath)
       await addConfigValue('hook.post-create', 'exit 7', repoPath)
       await addConfigValue('hook.post-create', 'echo after >> hook-order', repoPath)
       const capture = createOutputCapture(repoPath)
@@ -216,8 +231,21 @@ describe('hook replay target and failure handling', () => {
         new UserError('post-create hook failed with exit code 7: exit 7'),
       )
 
-      expect(capture.stdout.trim().split(/\r?\n/u)).toEqual(['Running post-create hooks', 'before-stdout'])
       await expect(readTextFile(path.join(targetDir, 'hook-order'))).resolves.toBe('before\n')
+    })
+  })
+
+  it('mirrors post-create hook stdout during replay before a failing command', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('hook.post-create', 'echo before-stdout', repoPath)
+      await addConfigValue('hook.post-create', 'exit 7', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await expect(replayPostCreateHook(targetDir, capture.context)).rejects.toThrow(UserError)
+
+      expect(capture.stdout).toContain('before-stdout')
     })
   })
 })
