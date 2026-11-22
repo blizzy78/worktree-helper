@@ -84,7 +84,7 @@ second"
   it('runs multi-valued post-create hooks in configured order without parallel execution', () => {
     const result = runInTempDir(`
 ${initializeRepositoryScript()}
-node "$WTH_CLI" config add hook.post-create 'echo first > hook-order'
+node "$WTH_CLI" config add hook.post-create 'sleep 0.2 && echo first > hook-order'
 node "$WTH_CLI" config add hook.post-create 'test "$(cat hook-order)" = first && echo second >> hook-order'
 node "$WTH_CLI" new alpha
 test "$(cat "$WTH_TEST_ROOT/alpha/hook-order")" = "first

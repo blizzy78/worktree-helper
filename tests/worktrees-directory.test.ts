@@ -8,7 +8,7 @@ import { getWorktreesDirectory } from '../src/config.js'
 import { initializeRepositoryScript } from './helpers.js'
 
 describe('worktrees directory configuration', () => {
-  it('applies worktrees directory default only in getWorktreesDirectory', async () => {
+  it('returns the default worktrees directory when unset', async () => {
     const testRoot = mkdtempSync('/tmp/worktree-helper-test-')
     const homePath = path.join(testRoot, 'home')
     const xdgPath = path.join(testRoot, 'xdg')

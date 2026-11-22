@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { initializeRepositoryScript, runInTempDir } from './helpers.js'
 
-describe('configured copy sources', () => {
+describe('worktree-helper CLI new command copy sources', () => {
   it('copies matched files', () => {
     const result = runInTempDir(`
 ${initializeRepositoryScript(`
