@@ -176,7 +176,7 @@ async function classifyMergeStatus(context: MergeClassificationContext): Promise
     return 'partial-or-none'
   }
 
-  if (await classifyExactMerge(context, historyCommits, diffResult.stdout)) {
+  if (await classifyExactMerge(historyCommits, diffResult.stdout, context.cwd)) {
     return 'exact'
   }
 
@@ -205,7 +205,7 @@ async function listTargetHistoryCommits(context: MergeClassificationContext) {
     .reverse()
 }
 
-async function classifyExactMerge(context: MergeClassificationContext, historyCommits: string[], patch: string) {
+async function classifyExactMerge(historyCommits: string[], patch: string, cwd?: string) {
   return await withTempDirectory('wth-merged-', async (tempDirectory) => {
     const patchPath = path.join(tempDirectory, 'branch.patch')
     const indexPath = path.join(tempDirectory, 'index')
@@ -214,7 +214,7 @@ async function classifyExactMerge(context: MergeClassificationContext, historyCo
     await fs.writeFile(patchPath, patch, 'utf8')
 
     for (const commit of historyCommits) {
-      if (await commitContainsPatchExactly(commit, patchPath, env, context.cwd)) {
+      if (await commitContainsPatchExactly(commit, patchPath, env, cwd)) {
         return true
       }
     }

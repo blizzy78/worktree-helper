@@ -46,11 +46,22 @@ node "$WTH_CLI" merged copied
     expect(result.stdout).not.toContain('main')
   })
 
-  it('deduplicates requested targets and excludes the current branch', () => {
+  it('deduplicates requested targets', () => {
     const result = runInTempDir(`
 ${initializeRepositoryScript()}
 git branch target
-node "$WTH_CLI" merged target main target
+node "$WTH_CLI" merged target target
+`)
+
+    expect(result.status).toBe(0)
+    expect(result.stdout).toBe('\u001B[32mtarget\u001B[0m  \u001B[32mexact\u001B[0m\n')
+  })
+
+  it('excludes the current branch from requested targets', () => {
+    const result = runInTempDir(`
+${initializeRepositoryScript()}
+git branch target
+node "$WTH_CLI" merged target main
 `)
 
     expect(result.status).toBe(0)
@@ -292,7 +303,12 @@ node "$WTH_CLI" merged existing missing
 })
 
 describe('worktree-helper CLI merged command validation', () => {
-  it.each(['0', '-1', '1.5', 'invalid'])('rejects an invalid search limit (%s)', (value) => {
+  it.each([
+    ['zero', '0'],
+    ['negative', '-1'],
+    ['non-integer', '1.5'],
+    ['non-numeric', 'invalid'],
+  ])('rejects a %s search limit', (_label, value) => {
     const result = runInTempDir(`
 ${initializeRepositoryScript()}
 node "$WTH_CLI" merged --number=${value}

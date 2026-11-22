@@ -31,7 +31,7 @@ describe('scoped temporary directories', () => {
   it.each([
     ['SIGINT', 130],
     ['SIGTERM', 143],
-  ] as const)('removes active directories synchronously on %s', async (signal, code) => {
+  ] as const)('removes the active directory synchronously on %s', async (signal, code) => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code) => {
       throw new Error(`process.exit:${code}`)
     })

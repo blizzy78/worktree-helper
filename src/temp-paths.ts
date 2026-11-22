@@ -31,6 +31,24 @@ export async function withTempDirectory<T>(prefix: string, callback: (directory:
   }
 }
 
+function installTempPathCleanupHooks() {
+  if (tempPathCleanupHooksInstalled) {
+    return
+  }
+
+  tempPathCleanupHooksInstalled = true
+  process.on('exit', cleanupRegisteredTempPathsSync)
+
+  for (const signal of TEMP_PATH_CLEANUP_SIGNALS) {
+    process.on(signal, handleTempPathCleanupSignal)
+  }
+}
+
+function handleTempPathCleanupSignal(signal: CleanupSignal) {
+  cleanupRegisteredTempPathsSync()
+  process.exit(SIGNAL_EXIT_CODES[signal])
+}
+
 function cleanupRegisteredTempPathsSync() {
   for (const tempPath of tempPathsToClean) {
     try {
@@ -50,19 +68,6 @@ function cleanupRegisteredTempPathsSync() {
   maybeRemoveTempPathCleanupHooks()
 }
 
-function installTempPathCleanupHooks() {
-  if (tempPathCleanupHooksInstalled) {
-    return
-  }
-
-  tempPathCleanupHooksInstalled = true
-  process.on('exit', cleanupRegisteredTempPathsSync)
-
-  for (const signal of TEMP_PATH_CLEANUP_SIGNALS) {
-    process.on(signal, handleTempPathCleanupSignal)
-  }
-}
-
 function maybeRemoveTempPathCleanupHooks() {
   if (!tempPathCleanupHooksInstalled || tempPathsToClean.size > 0) {
     return
@@ -74,9 +79,4 @@ function maybeRemoveTempPathCleanupHooks() {
   for (const signal of TEMP_PATH_CLEANUP_SIGNALS) {
     process.off(signal, handleTempPathCleanupSignal)
   }
-}
-
-function handleTempPathCleanupSignal(signal: CleanupSignal) {
-  cleanupRegisteredTempPathsSync()
-  process.exit(SIGNAL_EXIT_CODES[signal])
 }
