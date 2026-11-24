@@ -45,9 +45,7 @@ export async function withTempDir<T>(callback: (rootPath: string) => Promise<T>)
   } finally {
     await fs.rm(rootPath, {
       force: true,
-      maxRetries: 3,
       recursive: true,
-      retryDelay: 100,
     })
   }
 }

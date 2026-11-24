@@ -83,7 +83,7 @@ function configureConfigCommands(
   configCommand
     .command('set')
     .description('Set a repository-scoped configuration value')
-    .argument('<key>', 'configuration property name')
+    .argument('<key>', 'configuration property name', parseNonEmptyValue)
     .argument('<value>', 'configuration property value')
     .action(async (key: string, value: string) => {
       await setConfigValue(key, value, context.cwd)
@@ -92,7 +92,7 @@ function configureConfigCommands(
   configCommand
     .command('get')
     .description('Read a repository-scoped configuration value')
-    .argument('<key>', 'configuration property name')
+    .argument('<key>', 'configuration property name', parseNonEmptyValue)
     .action(async (key: string) => {
       const values = await getConfigValues(key, context.cwd)
       writeLines(values, context.stdout)
@@ -101,7 +101,7 @@ function configureConfigCommands(
   configCommand
     .command('add')
     .description('Add a value to a multi-valued repository-scoped configuration key')
-    .argument('<key>', 'configuration property name')
+    .argument('<key>', 'configuration property name', parseNonEmptyValue)
     .argument('<value>', 'configuration property value')
     .action(async (key: string, value: string) => {
       await addConfigValue(key, value, context.cwd)
@@ -110,7 +110,7 @@ function configureConfigCommands(
   configCommand
     .command('unset')
     .description('Unset a repository-scoped configuration property')
-    .argument('<key>', 'configuration property name')
+    .argument('<key>', 'configuration property name', parseNonEmptyValue)
     .action(async (key: string) => {
       await removeConfigValue(key, context.cwd)
     })
@@ -131,7 +131,7 @@ function configureWorktreeCommands(program: Command, context: ResolvedCommandCon
   runHookCommand
     .command('copy')
     .description('Copy files')
-    .argument('<directory>', 'directory to copy files into')
+    .argument('<directory>', 'directory to copy files into', parseNonEmptyValue)
     .addHelpText(
       'after',
       '\nFiles replace files, preserving source symlinks. Existing directories merge, following directory symlinks on either side.\nCyclic directory merges and overwrites of a source symlink target fail.',
@@ -143,7 +143,7 @@ function configureWorktreeCommands(program: Command, context: ResolvedCommandCon
   runHookCommand
     .command('post-create')
     .description('Run post-create commands')
-    .argument('<directory>', 'directory to run commands in')
+    .argument('<directory>', 'directory to run commands in', parseNonEmptyValue)
     .action(async (directory: string) => {
       await replayPostCreateHook(directory, context)
     })
@@ -151,12 +151,12 @@ function configureWorktreeCommands(program: Command, context: ResolvedCommandCon
   program
     .command('new')
     .description('Create a new worktree for a branch')
-    .argument('<branch>', 'branch to create')
-    .option('-f, --from <commit-ish>', 'commit-ish to branch from')
+    .argument('<branch>', 'branch to create', parseNonEmptyValue)
+    .option('-f, --from <commit-ish>', 'commit-ish to branch from', parseNonEmptyValue)
     .option(
       '-d, --dir <directory>',
       'directory where the new worktree is created (absolute or relative to the current worktree root)',
-      parseWorktreeDirOption,
+      parseNonEmptyValue,
     )
     .action(async (branch: string, options: { dir?: string; from?: string }) => {
       const worktreePath = await createWorktree(branch, { ...context, dir: options.dir, from: options.from })
@@ -179,7 +179,7 @@ function configureWorktreeCommands(program: Command, context: ResolvedCommandCon
       'maximum target branch commits to check (default: 50, use "all" for no cap)',
       parseMergedNumberOption,
     )
-    .argument('[branches...]', 'optional local branches to compare against')
+    .argument('[branches...]', 'optional local branches to compare against', parseNonEmptyVariadicValue)
     .action(async (branches: string[], options: { number?: MergedSearchLimit }) => {
       const statuses = await getMergedBranchStatuses(branches, context.cwd, options.number)
 
@@ -189,7 +189,7 @@ function configureWorktreeCommands(program: Command, context: ResolvedCommandCon
   program
     .command('rm')
     .description('Remove a worktree by branch name')
-    .argument('<branch>', 'branch to remove')
+    .argument('<branch>', 'branch to remove', parseNonEmptyValue)
     .option('-B, --delete-branch', 'also delete the branch after removing its worktree')
     .option('-f, --force', 'force removal of dirty or locked worktrees')
     .action(async (branch: string, options: { deleteBranch?: boolean; force?: boolean }) => {
@@ -208,7 +208,11 @@ function configureWorktreeCommands(program: Command, context: ResolvedCommandCon
     })
 }
 
-function parseWorktreeDirOption(value: string) {
+function parseNonEmptyVariadicValue(value: string, previous: string[] = []) {
+  return [...previous, parseNonEmptyValue(value)]
+}
+
+function parseNonEmptyValue(value: string) {
   if (value === '') {
     throw new InvalidArgumentError('must not be empty')
   }

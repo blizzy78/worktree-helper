@@ -37,23 +37,43 @@ describe('scoped temporary directories', () => {
     expect(existsSync(activeDirectory)).toBe(false)
   })
 
-  it.each([
-    ['SIGINT', 130],
-    ['SIGTERM', 143],
-  ] as const)('removes the active directory synchronously on %s', async (signal, code) => {
-    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code) => {
-      throw new Error(`process.exit:${code}`)
-    })
-
-    try {
+  it.each(['SIGINT', 'SIGTERM'] as const)('removes the active directory synchronously on %s', async (signal) => {
+    await withStubbedProcessExit(async () => {
       await withTempDirectory('wth-test-', (directory) => {
-        expect(() => process.emit(signal, signal)).toThrow(`process.exit:${code}`)
+        try {
+          process.emit(signal, signal)
+        } catch {
+          // Stubbed process.exit throws to halt execution like real process termination.
+        }
+
         expect(existsSync(directory)).toBe(false)
         return Promise.resolve()
       })
-    } finally {
-      exitSpy.mockRestore()
-    }
+    })
+  })
+
+  it.each([
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ] as const)('exits with the signal exit code on %s', async (signal, code) => {
+    await withStubbedProcessExit(async () => {
+      await withTempDirectory('wth-test-', () => {
+        expect(() => process.emit(signal, signal)).toThrow(`process.exit:${code}`)
+        return Promise.resolve()
+      })
+    })
+  })
+
+  it('installs cleanup hooks once for nested temporary directories', async () => {
+    const signals = ['exit', 'SIGINT', 'SIGTERM'] as const
+    const initialCounts = signals.map((signal) => process.listenerCount(signal))
+
+    await withTempDirectory('wth-test-', async () => {
+      await withTempDirectory('wth-test-', () => {
+        expect(signals.map((signal) => process.listenerCount(signal))).toEqual(initialCounts.map((count) => count + 1))
+        return Promise.resolve()
+      })
+    })
   })
 
   it('removes cleanup hooks after the last directory finishes', async () => {
@@ -62,9 +82,20 @@ describe('scoped temporary directories', () => {
 
     await withTempDirectory('wth-test-', async () => {
       await withTempDirectory('wth-test-', () => Promise.resolve())
-      expect(signals.map((signal) => process.listenerCount(signal))).toEqual(initialCounts.map((count) => count + 1))
     })
 
     expect(signals.map((signal) => process.listenerCount(signal))).toEqual(initialCounts)
   })
 })
+
+async function withStubbedProcessExit(callback: () => Promise<void>) {
+  const exitSpy = vi.spyOn(process, 'exit').mockImplementation((exitCode) => {
+    throw new Error(`process.exit:${exitCode}`)
+  })
+
+  try {
+    await callback()
+  } finally {
+    exitSpy.mockRestore()
+  }
+}

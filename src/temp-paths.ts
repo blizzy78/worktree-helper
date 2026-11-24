@@ -54,9 +54,7 @@ function cleanupRegisteredTempPathsSync() {
     try {
       rmSync(tempPath, {
         force: true,
-        maxRetries: 3,
         recursive: true,
-        retryDelay: 100,
       })
     } catch {
       // Best-effort cleanup on shutdown.

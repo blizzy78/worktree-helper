@@ -17,17 +17,36 @@ import {
 } from './helpers.js'
 
 describe('worktree creation basics', () => {
-  it('creates a new worktree from the current HEAD when from is omitted', async () => {
+  it('returns the new worktree path', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       const createdPath = await createWorktree('feature/demo', { cwd: repoPath })
-      const expectedPath = path.join(rootPath, 'feature/demo')
 
-      expect(createdPath).toBe(expectedPath)
-      await expect(pathExists(expectedPath)).resolves.toBe(true)
-      await expect(git(['branch', '--show-current'], expectedPath)).resolves.toBe('feature/demo')
+      expect(createdPath).toBe(path.join(rootPath, 'feature/demo'))
+    })
+  })
+
+  it('creates the new worktree directory', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await createWorktree('feature/demo', { cwd: repoPath })
+
+      await expect(pathExists(path.join(rootPath, 'feature/demo'))).resolves.toBe(true)
+    })
+  })
+
+  it('checks out the requested branch in the new worktree', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const createdPath = await createWorktree('feature/demo', { cwd: repoPath })
+
+      await expect(git(['branch', '--show-current'], createdPath)).resolves.toBe('feature/demo')
+    })
+  })
+
+  it('branches from the current HEAD when from is omitted', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const createdPath = await createWorktree('feature/demo', { cwd: repoPath })
 
       const [worktreeHead, sourceHead] = await Promise.all([
-        git(['rev-parse', 'HEAD'], expectedPath),
+        git(['rev-parse', 'HEAD'], createdPath),
         git(['rev-parse', 'HEAD'], repoPath),
       ])
 
@@ -35,13 +54,22 @@ describe('worktree creation basics', () => {
     })
   })
 
-  it('fails early when the branch already exists', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+  it('fails when the branch already exists', async () => {
+    await withTempRepo(async ({ repoPath }) => {
       await git(['branch', 'alpha'], repoPath)
 
       await expect(createWorktree('alpha', { cwd: repoPath })).rejects.toThrow(
         new UserError('local branch already exists: alpha'),
       )
+    })
+  })
+
+  it('does not create a directory when the branch already exists', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await git(['branch', 'alpha'], repoPath)
+
+      await expect(createWorktree('alpha', { cwd: repoPath })).rejects.toThrow(UserError)
+
       await expect(pathExists(path.join(rootPath, 'alpha'))).resolves.toBe(false)
     })
   })
@@ -58,13 +86,13 @@ describe('worktree creation basics', () => {
 })
 
 describe('worktree creation post-create hooks', () => {
-  it('does not print a no-op hook message when no post-create hooks are configured', async () => {
+  it('stays silent when no post-create hooks are configured', async () => {
     await withTempRepo(async ({ repoPath }) => {
       const capture = createOutputCapture(repoPath)
 
       await createWorktree('alpha', capture.context)
 
-      expect(capture.stdout).not.toContain('No post-create hooks configured')
+      expect(capture.stdout).toBe('')
     })
   })
 
@@ -80,15 +108,26 @@ describe('worktree creation post-create hooks', () => {
     })
   })
 
-  it('runs post-create hooks once in order using bash semantics', async () => {
+  it('runs post-create hooks in configured order', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       await addConfigValue('hook.post-create', 'echo first >> hook-output', repoPath)
-      await addConfigValue('hook.post-create', 'false || echo second >> hook-output', repoPath)
+      await addConfigValue('hook.post-create', 'echo second >> hook-output', repoPath)
       const capture = createOutputCapture(repoPath)
 
       await createWorktree('alpha', capture.context)
 
       await expect(readTextFile(path.join(rootPath, 'alpha', 'hook-output'))).resolves.toBe('first\nsecond\n')
+    })
+  })
+
+  it('executes post-create hooks with bash', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await addConfigValue('hook.post-create', '[[ -n "$BASH_VERSION" ]] && echo bash > shell-kind', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await createWorktree('alpha', capture.context)
+
+      await expect(readTextFile(path.join(rootPath, 'alpha', 'shell-kind'))).resolves.toBe('bash\n')
     })
   })
 
@@ -141,11 +180,18 @@ describe('worktree creation post-create hooks', () => {
 })
 
 describe('worktree creation source revisions', () => {
-  it('fails early when the requested source branch point does not exist', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+  it('fails when the requested source branch point does not exist', async () => {
+    await withTempRepo(async ({ repoPath }) => {
       await expect(createWorktree('topic', { cwd: repoPath, from: 'missing-base' })).rejects.toThrow(
         new UserError('source branch point does not exist: missing-base'),
       )
+    })
+  })
+
+  it('does not create a directory when the requested source branch point does not exist', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await expect(createWorktree('topic', { cwd: repoPath, from: 'missing-base' })).rejects.toThrow(UserError)
+
       await expect(pathExists(path.join(rootPath, 'topic'))).resolves.toBe(false)
     })
   })

@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest'
+
+import { addConfigValue, getConfigValues, setConfigValue } from '../src/config.js'
+import { UserError } from '../src/errors.js'
+import { invokeCLI, withTempDir, withTempRepo } from './helpers.js'
+
+describe('CLI config command wiring', () => {
+  it('runs config props outside a git repository', async () => {
+    await withTempDir(async (rootPath) => {
+      const result = await invokeCLI(['config', 'props'], rootPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain('hook.post-create')
+    })
+  })
+
+  it('sets a repository-scoped configuration value through config set', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const result = await invokeCLI(['config', 'set', 'worktrees.dir', '../trees'], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      await expect(getConfigValues('worktrees.dir', repoPath)).resolves.toEqual(['../trees'])
+    })
+  })
+
+  it('adds multi-valued configuration entries through config add', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const firstResult = await invokeCLI(['config', 'add', 'reviewers', 'alice'], repoPath)
+      const secondResult = await invokeCLI(['config', 'add', 'reviewers', 'bob'], repoPath)
+
+      expect(firstResult.exitCode).toBe(0)
+      expect(secondResult.exitCode).toBe(0)
+      await expect(getConfigValues('reviewers', repoPath)).resolves.toEqual(['alice', 'bob'])
+    })
+  })
+
+  it('prints configured values one per line through config get', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await addConfigValue('reviewers', 'alice', repoPath)
+      await addConfigValue('reviewers', 'bob', repoPath)
+
+      const result = await invokeCLI(['config', 'get', 'reviewers'], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toBe('alice\nbob\n')
+    })
+  })
+
+  it('unsets a configured property through config unset', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await setConfigValue('worktrees.dir', '../trees', repoPath)
+
+      const result = await invokeCLI(['config', 'unset', 'worktrees.dir'], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      await expect(getConfigValues('worktrees.dir', repoPath)).rejects.toThrow(UserError)
+    })
+  })
+
+  it('reports a missing configuration property on stderr through config get', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const result = await invokeCLI(['config', 'get', 'reviewers'], repoPath)
+
+      expect(result.exitCode).toBe(1)
+      expect(result.stderr).toContain('configuration property is not set: wth.reviewers')
+    })
+  })
+})

@@ -31,18 +31,13 @@ export interface RemoveWorktreeResult {
   path: string
 }
 
-export async function listWorktrees(cwd?: string) {
-  const result = await runGit(['worktree', 'list', '--porcelain', '-z'], { cwd })
-  return parseWorktreeList(result.stdout)
-}
-
 export async function createWorktree(branch: string, options: CreateWorktreeOptions = {}) {
   const { cwd, dir, from } = options
 
   await ensureBranchNameIsValid(branch, cwd)
   await ensureBranchDoesNotExist(branch, cwd)
 
-  if (from) {
+  if (from !== undefined) {
     await ensureRevisionExists(from, cwd)
   }
 
@@ -53,37 +48,15 @@ export async function createWorktree(branch: string, options: CreateWorktreeOpti
 
   const args = ['worktree', 'add', '-b', branch, targetPath]
 
-  if (from) {
+  if (from !== undefined) {
     args.push(from)
   }
 
   await runGit(args, { cwd })
+
   await runWorktreeCreatedHooks(targetPath, options)
+
   return targetPath
-}
-
-async function ensureBranchDoesNotExist(branch: string, cwd?: string) {
-  if (await localBranchExists(branch, cwd)) {
-    throw new UserError(`local branch already exists: ${branch}`)
-  }
-}
-
-async function ensureTargetPathDoesNotExist(targetPath: string) {
-  try {
-    await fs.lstat(targetPath)
-  } catch (error) {
-    if (isENOENTError(error)) {
-      return
-    }
-
-    throw error
-  }
-
-  throw new UserError(`target path already exists: ${targetPath}`)
-}
-
-function isENOENTError(error: unknown) {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
 
 export async function removeWorktree(branch: string, options: RemoveWorktreeOptions = {}) {
@@ -133,8 +106,9 @@ export async function removeWorktree(branch: string, options: RemoveWorktreeOpti
   } satisfies RemoveWorktreeResult
 }
 
-async function deleteBranch(branch: string, force: boolean, cwd?: string) {
-  await runGit(['branch', force ? '-D' : '-d', branch], { cwd })
+export async function listWorktrees(cwd?: string) {
+  const result = await runGit(['worktree', 'list', '--porcelain', '-z'], { cwd })
+  return parseWorktreeList(result.stdout)
 }
 
 export function formatWorktreeList(worktrees: WorktreeInfo[]) {
@@ -158,6 +132,12 @@ export function formatWorktreeList(worktrees: WorktreeInfo[]) {
   )
 }
 
+async function ensureBranchDoesNotExist(branch: string, cwd?: string) {
+  if (await localBranchExists(branch, cwd)) {
+    throw new UserError(`local branch already exists: ${branch}`)
+  }
+}
+
 async function resolveWorktreePath(branch: string, dir?: string, cwd?: string) {
   if (dir !== undefined) {
     const rootPath = await getCurrentWorktreeRoot(cwd)
@@ -169,7 +149,34 @@ async function resolveWorktreePath(branch: string, dir?: string, cwd?: string) {
   return path.resolve(rootPath, configuredDirectory, branch)
 }
 
-export function parseWorktreeList(output: string) {
+async function ensureTargetPathDoesNotExist(targetPath: string) {
+  try {
+    await fs.lstat(targetPath)
+  } catch (error) {
+    if (isENOENTError(error)) {
+      return
+    }
+
+    throw error
+  }
+
+  throw new UserError(`target path already exists: ${targetPath}`)
+}
+
+function isENOENTError(error: unknown) {
+  return error instanceof Error && 'code' in error && error.code === 'ENOENT'
+}
+
+function isSameOrNestedPath(candidate: string, root: string) {
+  const relativePath = path.relative(root, candidate)
+  return relativePath === '' || (!relativePath.startsWith('..') && !path.isAbsolute(relativePath))
+}
+
+async function deleteBranch(branch: string, force: boolean, cwd?: string) {
+  await runGit(['branch', force ? '-D' : '-d', branch], { cwd })
+}
+
+function parseWorktreeList(output: string) {
   const worktrees: WorktreeInfo[] = []
   let current: WorktreeInfo | null = null
 
@@ -245,9 +252,4 @@ export function parseWorktreeList(output: string) {
   }
 
   return worktrees
-}
-
-function isSameOrNestedPath(candidate: string, root: string) {
-  const relativePath = path.relative(root, candidate)
-  return relativePath === '' || (!relativePath.startsWith('..') && !path.isAbsolute(relativePath))
 }

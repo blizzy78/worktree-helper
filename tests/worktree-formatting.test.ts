@@ -1,22 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import type { WorktreeInfo } from '../src/types.js'
-import { formatWorktreeList, parseWorktreeList } from '../src/worktrees.js'
+import { formatWorktreeList } from '../src/worktrees.js'
 
 describe('core helpers worktree formatting', () => {
-  it('parses git worktree porcelain output', () => {
-    const output = [
-      'worktree /tmp/repo',
-      'HEAD 1111111',
-      'branch refs/heads/main',
-      '',
-      'worktree /tmp/feature/demo',
-      'HEAD 2222222',
-      'branch refs/heads/feature/demo',
-      '',
-    ].join('\0')
-
-    expect(parseWorktreeList(output)).toEqual([
+  it('aligns branch and path columns for worktree entries', () => {
+    const output = formatWorktreeList([
       {
         bare: false,
         branch: 'main',
@@ -35,20 +23,13 @@ describe('core helpers worktree formatting', () => {
         path: '/tmp/feature/demo',
         prunable: false,
       },
-    ] satisfies WorktreeInfo[])
+    ])
+
+    expect(output).toBe('main          /tmp/repo\nfeature/demo  /tmp/feature/demo')
   })
 
-  it('formats worktree entries for list output', () => {
+  it('uses the detached fallback label for detached worktrees', () => {
     const output = formatWorktreeList([
-      {
-        bare: false,
-        branch: 'main',
-        detached: false,
-        head: '1111111',
-        locked: false,
-        path: '/tmp/repo',
-        prunable: false,
-      },
       {
         bare: false,
         branch: null,
@@ -56,10 +37,26 @@ describe('core helpers worktree formatting', () => {
         head: '2222222',
         locked: false,
         path: '/tmp/detached',
+        prunable: false,
+      },
+    ])
+
+    expect(output.split(/\s{2,}/u)[0]).toBe('(detached)')
+  })
+
+  it('appends comma-joined flags for worktree entries', () => {
+    const output = formatWorktreeList([
+      {
+        bare: false,
+        branch: 'main',
+        detached: false,
+        head: '1111111',
+        locked: true,
+        path: '/tmp/repo',
         prunable: true,
       },
     ])
 
-    expect(output).toBe('main        /tmp/repo\n(detached)  /tmp/detached  detached,prunable')
+    expect(output).toBe('main  /tmp/repo  locked,prunable')
   })
 })

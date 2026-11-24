@@ -1,0 +1,35 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+
+import { describe, expect, it } from 'vitest'
+
+import { addConfigValue } from '../src/config.js'
+import { invokeCLI, withTempRepo, writeTextFile } from './helpers.js'
+
+describe('CLI run-hook command wiring', () => {
+  it('writes copy hook progress to stdout through run-hook copy', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
+      await addConfigValue('copy.include', 'notes.local', repoPath)
+
+      const result = await invokeCLI(['run-hook', 'copy', targetDir], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain('Copying files')
+    })
+  })
+
+  it('writes post-create hook status to stdout through run-hook post-create', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+
+      const result = await invokeCLI(['run-hook', 'post-create', targetDir], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain('No post-create hooks configured')
+    })
+  })
+})

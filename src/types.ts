@@ -4,12 +4,6 @@ export interface CommandContext {
   stdout?: OutputWriter
 }
 
-export interface CommandResult {
-  exitCode: number
-  stderr: string
-  stdout: string
-}
-
 export interface OutputWriter {
   write(chunk: string): unknown
 }

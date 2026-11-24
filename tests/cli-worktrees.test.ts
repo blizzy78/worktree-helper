@@ -1,0 +1,131 @@
+import path from 'node:path'
+
+import { describe, expect, it } from 'vitest'
+
+import { createWorktree } from '../src/worktrees.js'
+import { branchExists, commitFile, git, invokeCLI, pathExists, withTempRepo, writeTextFile } from './helpers.js'
+
+describe('CLI new command wiring', () => {
+  it('formats created worktree output on new', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const result = await invokeCLI(['new', 'topic'], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toBe(`Created worktree for branch topic in ${path.join(rootPath, 'topic')}\n`)
+    })
+  })
+
+  it.each([
+    ['long flag', ['new', '--from', 'seed', 'topic']],
+    ['short flag', ['new', '-f', 'seed', 'topic']],
+  ])('forwards source revision %s on new', async (_label, argv) => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await git(['branch', 'seed'], repoPath)
+      await commitFile(repoPath, 'README.md', 'initial\nsecond\n', 'second')
+      const seedHead = await git(['rev-parse', 'seed'], repoPath)
+
+      const result = await invokeCLI(argv, repoPath)
+
+      expect(result.exitCode).toBe(0)
+      await expect(git(['rev-parse', 'HEAD'], path.join(rootPath, 'topic'))).resolves.toBe(seedHead)
+    })
+  })
+
+  it.each([
+    ['long flag', ['new', '--dir', '../custom-topic', 'topic']],
+    ['short flag', ['new', '-d', '../custom-topic', 'topic']],
+  ])('forwards explicit directory %s on new', async (_label, argv) => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const expectedPath = path.join(rootPath, 'custom-topic')
+
+      const result = await invokeCLI(argv, repoPath)
+
+      expect(result.exitCode).toBe(0)
+      await expect(pathExists(expectedPath)).resolves.toBe(true)
+    })
+  })
+
+  it.each([
+    ['long flag', ['new', '--dir', '../custom-topic', 'topic']],
+    ['short flag', ['new', '-d', '../custom-topic', 'topic']],
+  ])('formats created worktree output with explicit directory %s', async (_label, argv) => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const expectedPath = path.join(rootPath, 'custom-topic')
+
+      const result = await invokeCLI(argv, repoPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toBe(`Created worktree for branch topic in ${expectedPath}\n`)
+    })
+  })
+
+  it('accepts a whitespace-only --dir value on new', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const expectedPath = path.join(repoPath, '   ')
+
+      const result = await invokeCLI(['new', '--dir', '   ', 'topic'], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toBe(`Created worktree for branch topic in ${expectedPath}\n`)
+    })
+  })
+})
+
+describe('CLI ls and rm command wiring', () => {
+  it('outputs repository worktree branches for ls', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await createWorktree('alpha', { cwd: repoPath })
+
+      const result = await invokeCLI(['ls'], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain('main')
+      expect(result.stdout).toContain('alpha')
+    })
+  })
+
+  it('formats rm output when keeping the branch', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await createWorktree('alpha', { cwd: repoPath })
+
+      const result = await invokeCLI(['rm', 'alpha'], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toBe(`Deleted worktree ${path.join(rootPath, 'alpha')} for branch alpha\n`)
+    })
+  })
+
+  it('formats rm output when deleting the branch with -B', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await createWorktree('beta', { cwd: repoPath })
+
+      const result = await invokeCLI(['rm', '-B', 'beta'], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toBe(`Deleted worktree ${path.join(rootPath, 'beta')} and branch beta\n`)
+    })
+  })
+
+  it('forwards -B on rm to delete the branch', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await createWorktree('beta', { cwd: repoPath })
+
+      const result = await invokeCLI(['rm', '-B', 'beta'], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      await expect(branchExists('beta', repoPath)).resolves.toBe(false)
+    })
+  })
+
+  it('forwards --force on rm to remove a dirty worktree', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const alphaPath = await createWorktree('alpha', { cwd: repoPath })
+      await writeTextFile(path.join(alphaPath, 'dirty.txt'), 'dirty\n')
+
+      const result = await invokeCLI(['rm', '--force', 'alpha'], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      await expect(pathExists(alphaPath)).resolves.toBe(false)
+    })
+  })
+})

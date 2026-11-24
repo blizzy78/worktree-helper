@@ -1,6 +1,8 @@
 import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
-import { DEFAULT_WORKTREES_DIR, runGit } from './git.js'
+import { runGit } from './git.js'
+
+const DEFAULT_WORKTREES_DIR = '..'
 
 interface ConfigPropertyDefinition {
   key: string

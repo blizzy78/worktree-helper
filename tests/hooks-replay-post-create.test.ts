@@ -1,0 +1,169 @@
+import fs from 'node:fs/promises'
+import path from 'node:path'
+
+import { describe, expect, it } from 'vitest'
+
+import { addConfigValue } from '../src/config.js'
+import { UserError } from '../src/errors.js'
+import { replayPostCreateHook } from '../src/hooks.js'
+import { createOutputCapture, readTextFile, withTempRepo, writeTextFile } from './helpers.js'
+
+describe('post-create hook replay behavior', () => {
+  it('replays post-create hooks from the requested directory', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('hook.post-create', 'pwd > hook-pwd', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayPostCreateHook(targetDir, capture.context)
+
+      await expect(readTextFile(path.join(targetDir, 'hook-pwd'))).resolves.toBe(`${targetDir}\n`)
+    })
+  })
+
+  it('replays post-create hooks in configured order', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('hook.post-create', 'echo first > hook-output', repoPath)
+      await addConfigValue('hook.post-create', 'echo second >> hook-output', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayPostCreateHook(targetDir, capture.context)
+
+      await expect(readTextFile(path.join(targetDir, 'hook-output'))).resolves.toBe('first\nsecond\n')
+    })
+  })
+
+  it('executes post-create hooks with bash', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('hook.post-create', '[[ -n "$BASH_VERSION" ]] && echo bash > shell-kind', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayPostCreateHook(targetDir, capture.context)
+
+      await expect(readTextFile(path.join(targetDir, 'shell-kind'))).resolves.toBe('bash\n')
+    })
+  })
+
+  it('writes progress output when replaying post-create hooks', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('hook.post-create', 'true', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayPostCreateHook(targetDir, capture.context)
+
+      expect(capture.stdout).toContain('Running post-create hooks')
+    })
+  })
+
+  it('prints an informational message when no post-create hooks are configured', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      const capture = createOutputCapture(repoPath)
+
+      await replayPostCreateHook(targetDir, capture.context)
+
+      expect(capture.stdout).toContain('No post-create hooks configured')
+    })
+  })
+
+  it('resolves a relative replay directory from the invocation cwd', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      const nestedDir = path.join(repoPath, 'sub', 'dir')
+      await fs.mkdir(targetDir, { recursive: true })
+      await fs.mkdir(nestedDir, { recursive: true })
+      await addConfigValue('hook.post-create', 'pwd > hook-pwd', repoPath)
+      const capture = createOutputCapture(nestedDir)
+
+      await replayPostCreateHook('../../../target', capture.context)
+
+      await expect(readTextFile(path.join(targetDir, 'hook-pwd'))).resolves.toBe(`${targetDir}\n`)
+    })
+  })
+
+  it('accepts a symlink to a directory as the post-create replay target', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      const targetLink = path.join(rootPath, 'target-link')
+      await fs.mkdir(targetDir, { recursive: true })
+      await fs.symlink(targetDir, targetLink)
+      await addConfigValue('hook.post-create', 'pwd > hook-pwd', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayPostCreateHook(targetLink, capture.context)
+
+      await expect(readTextFile(path.join(targetDir, 'hook-pwd'))).resolves.toBe(`${targetDir}\n`)
+    })
+  })
+})
+
+describe('post-create hook replay target and failure handling', () => {
+  it('rejects a missing replay directory', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await expect(replayPostCreateHook('missing-dir', { cwd: repoPath })).rejects.toThrow(
+        new UserError('directory does not exist: missing-dir'),
+      )
+    })
+  })
+
+  it('rejects a file path as the replay target', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const filePath = path.join(rootPath, 'file.txt')
+      await writeTextFile(filePath, '')
+
+      await expect(replayPostCreateHook(filePath, { cwd: repoPath })).rejects.toThrow(
+        new UserError(`not a directory: ${filePath}`),
+      )
+    })
+  })
+
+  it('reports the exit code and command when a post-create hook fails', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('hook.post-create', 'exit 7', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await expect(replayPostCreateHook(targetDir, capture.context)).rejects.toThrow(
+        new UserError('post-create hook failed with exit code 7: exit 7'),
+      )
+    })
+  })
+
+  it('does not run subsequent post-create hooks after a failing command', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('hook.post-create', 'echo before > hook-order', repoPath)
+      await addConfigValue('hook.post-create', 'exit 7', repoPath)
+      await addConfigValue('hook.post-create', 'echo after >> hook-order', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await expect(replayPostCreateHook(targetDir, capture.context)).rejects.toThrow(UserError)
+
+      await expect(readTextFile(path.join(targetDir, 'hook-order'))).resolves.toBe('before\n')
+    })
+  })
+
+  it('mirrors post-create hook stdout during replay before a failing command', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('hook.post-create', 'echo before-stdout', repoPath)
+      await addConfigValue('hook.post-create', 'exit 7', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await expect(replayPostCreateHook(targetDir, capture.context)).rejects.toThrow(UserError)
+
+      expect(capture.stdout).toContain('before-stdout')
+    })
+  })
+})

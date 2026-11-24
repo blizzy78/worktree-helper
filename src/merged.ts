@@ -10,6 +10,7 @@ const COLOR_RESET = '\u001B[0m'
 const COLOR_GREEN = '\u001B[32m'
 const COLOR_ORANGE = '\u001B[38;5;214m'
 const COLOR_RED = '\u001B[31m'
+const DEFAULT_TARGET_HISTORY_SEARCH_LIMIT = 50
 
 export interface MergedBranchStatus {
   branch: string
@@ -20,7 +21,6 @@ export interface MergedBranchStatus {
 export type MergedSearchLimit = number | 'all'
 
 type MergedStatusKind = 'exact' | 'merged-with-changes' | 'partial-or-none'
-const DEFAULT_TARGET_HISTORY_SEARCH_LIMIT = 50
 
 export async function getMergedBranchStatuses(
   targetBranches?: string[],
@@ -247,11 +247,11 @@ async function mergeIntoTargetIsNoOp(currentBranch: string, targetCommit: string
   }
 
   const mergedTree = mergeResult.stdout.split(/\r?\n/u)[0]?.trim() ?? ''
-  return mergedTree.length > 0 && mergedTree === targetTree
+  return mergedTree === targetTree
 }
 
 interface BaseCandidate {
-  base: string
+  commit: string
   depth: number
   strategy: 'fork-point' | 'merge-base'
 }
@@ -274,7 +274,7 @@ async function inferComparisonBase(context: ComparisonBaseContext) {
 
   if (forkPoint !== null) {
     candidates.push({
-      base: forkPoint,
+      commit: forkPoint,
       depth: await getCommitDepth(forkPoint, context.cwd),
       strategy: 'fork-point',
     })
@@ -288,7 +288,7 @@ async function inferComparisonBase(context: ComparisonBaseContext) {
 
   if (mergeBase !== null) {
     candidates.push({
-      base: mergeBase,
+      commit: mergeBase,
       depth: await getCommitDepth(mergeBase, context.cwd),
       strategy: 'merge-base',
     })
@@ -296,7 +296,7 @@ async function inferComparisonBase(context: ComparisonBaseContext) {
 
   if (candidates.length === 0) {
     const firstParent = await tryResolveSingleLine(['rev-parse', `${context.currentBranch}^`], context.cwd)
-    return firstParent && firstParent !== currentHead ? firstParent : currentHead
+    return firstParent ?? currentHead
   }
 
   candidates.sort((left, right) => {
@@ -306,14 +306,10 @@ async function inferComparisonBase(context: ComparisonBaseContext) {
       return depthDifference
     }
 
-    if (left.strategy === right.strategy) {
-      return left.base.localeCompare(right.base)
-    }
-
     return left.strategy === 'fork-point' ? -1 : 1
   })
 
-  return candidates[0]?.base ?? currentHead
+  return candidates[0]?.commit ?? currentHead
 }
 
 async function revParse(revision: string, cwd?: string) {

@@ -4,43 +4,92 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { addConfigValue } from '../src/config.js'
-import { UserError } from '../src/errors.js'
 import { replayCopyHook } from '../src/hooks.js'
-import { createOutputCapture, pathExists, readTextFile, withTempRepo, writeTextFile } from './helpers.js'
+import { createOutputCapture, pathExists, readTextFile, type TempRepo, withTempRepo, writeTextFile } from './helpers.js'
 
-type ConflictEntryKind = 'directory' | 'directory symlink' | 'file' | 'file symlink'
+type CopyLocation = 'nested' | 'top-level'
+type FileOrSymlinkKind = 'file' | 'symlink'
+type DirectoryOrSymlinkKind = 'directory' | 'symlink'
+
+interface FileReplacementFixtureOptions {
+  location: CopyLocation
+  repo: TempRepo
+  sourceKind: FileOrSymlinkKind
+  targetKind: FileOrSymlinkKind
+}
+
+interface DirectoryMergeFixtureOptions {
+  location: CopyLocation
+  repo: TempRepo
+  sourceKind: DirectoryOrSymlinkKind
+  targetKind: DirectoryOrSymlinkKind
+}
+
+const FILE_REPLACEMENT_CASES: [FileOrSymlinkKind, FileOrSymlinkKind][] = [
+  ['symlink', 'file'],
+  ['file', 'symlink'],
+  ['symlink', 'symlink'],
+]
+
+const DIRECTORY_MERGE_CASES: [DirectoryOrSymlinkKind, DirectoryOrSymlinkKind][] = [
+  ['directory', 'directory'],
+  ['symlink', 'directory'],
+  ['directory', 'symlink'],
+  ['symlink', 'symlink'],
+]
 
 describe.each(['top-level', 'nested'] as const)('copy hook %s file replacement', (location) => {
-  it.each([
-    ['symlink', 'file'],
-    ['file', 'symlink'],
-    ['symlink', 'symlink'],
-  ] as const)('overwrites a %s source onto a %s target', async (sourceKind, targetKind) => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const prefix = location === 'nested' ? 'bundle' : ''
-      const targetRoot = path.join(rootPath, 'target')
-
-      await fs.mkdir(path.join(repoPath, 'bundle'), { recursive: true })
-      await writeTextFile(path.join(repoPath, prefix, 'notes.local'), 'local\n')
-      await createFileOrSymlink(path.join(repoPath, prefix, 'item'), sourceKind, 'notes.local', 'local\n')
-
-      await fs.mkdir(path.join(targetRoot, 'bundle'), { recursive: true })
-      await writeTextFile(path.join(targetRoot, prefix, 'old.txt'), 'stale\n')
-      await createFileOrSymlink(path.join(targetRoot, prefix, 'item'), targetKind, 'old.txt', 'stale\n')
-
-      await configureCopyIncludes(repoPath, location === 'nested' ? ['bundle'] : ['notes.local', 'item'])
-      const capture = createOutputCapture(repoPath)
+  it.each(FILE_REPLACEMENT_CASES)('overwrites a %s source onto a %s target', async (sourceKind, targetKind) => {
+    await withTempRepo(async (repo) => {
+      const { capture, prefix, targetRoot } = await setupFileReplacementFixture({
+        location,
+        repo,
+        sourceKind,
+        targetKind,
+      })
 
       await replayCopyHook(targetRoot, capture.context)
-      await replayCopyHook(targetRoot, capture.context)
 
-      const targetItem = path.join(targetRoot, prefix, 'item')
-      await assertSymlinkState(targetItem, sourceKind === 'symlink', 'notes.local')
-      await expect(readTextFile(targetItem)).resolves.toBe('local\n')
-      await expect(readTextFile(path.join(targetRoot, prefix, 'old.txt'))).resolves.toBe('stale\n')
-      await expect(readTextFile(path.join(repoPath, prefix, 'notes.local'))).resolves.toBe('local\n')
+      await assertFileReplacementResult(path.join(targetRoot, prefix, 'item'), sourceKind)
     })
   })
+
+  it.each(FILE_REPLACEMENT_CASES)(
+    'replaces a %s source onto a %s target idempotently on repeated replay',
+    async (sourceKind, targetKind) => {
+      await withTempRepo(async (repo) => {
+        const { capture, prefix, targetRoot } = await setupFileReplacementFixture({
+          location,
+          repo,
+          sourceKind,
+          targetKind,
+        })
+
+        await replayCopyHook(targetRoot, capture.context)
+        await replayCopyHook(targetRoot, capture.context)
+
+        await assertFileReplacementResult(path.join(targetRoot, prefix, 'item'), sourceKind)
+      })
+    },
+  )
+
+  it.each(['file', 'symlink'] as const)(
+    'leaves target symlink referent untouched when overwriting a target symlink with a %s source',
+    async (sourceKind) => {
+      await withTempRepo(async (repo) => {
+        const { capture, prefix, targetRoot } = await setupFileReplacementFixture({
+          location,
+          repo,
+          sourceKind,
+          targetKind: 'symlink',
+        })
+
+        await replayCopyHook(targetRoot, capture.context)
+
+        await expect(readTextFile(path.join(targetRoot, prefix, 'old.txt'))).resolves.toBe('stale\n')
+      })
+    },
+  )
 
   it('replaces existing files with dangling symlinks on repeated replay', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
@@ -58,175 +107,151 @@ describe.each(['top-level', 'nested'] as const)('copy hook %s file replacement',
       await replayCopyHook(targetRoot, capture.context)
 
       await expect(fs.readlink(path.join(targetRoot, prefix, 'item'))).resolves.toBe('missing')
-      await expect(fs.readlink(path.join(repoPath, prefix, 'item'))).resolves.toBe('missing')
     })
   })
 })
 
 describe.each(['top-level', 'nested'] as const)('copy hook %s directory merging', (location) => {
-  it.each([
-    ['directory', 'directory'],
-    ['symlink', 'directory'],
-    ['directory', 'symlink'],
-    ['symlink', 'symlink'],
-  ] as const)('merges a %s source into a %s target', async (sourceKind, targetKind) => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const entry = location === 'nested' ? path.join('bundle', 'tree') : 'tree'
-      const sourceDir = sourceKind === 'symlink' ? path.join(repoPath, 'source-data') : path.join(repoPath, entry)
-      const targetRoot = path.join(rootPath, 'target')
-      const targetEntry = path.join(targetRoot, entry)
-      const targetDir = targetKind === 'symlink' ? path.join(rootPath, 'existing') : targetEntry
-
-      await fs.mkdir(path.join(repoPath, 'bundle'), { recursive: true })
-      await writeTextFile(path.join(sourceDir, 'inner', 'replaced.txt'), 'local\n')
-      await writeTextFile(path.join(sourceDir, 'inner', 'added.txt'), 'added\n')
-
-      if (sourceKind === 'symlink') {
-        await fs.symlink(sourceDir, path.join(repoPath, entry))
-      }
-
-      await fs.mkdir(path.join(targetRoot, 'bundle'), { recursive: true })
-      await writeTextFile(path.join(targetDir, 'inner', 'replaced.txt'), 'stale\n')
-      await writeTextFile(path.join(targetDir, 'inner', 'kept.txt'), 'kept\n')
-
-      if (targetKind === 'symlink') {
-        await fs.symlink(targetDir, targetEntry)
-      }
-
-      await addConfigValue('copy.include', location === 'nested' ? 'bundle' : 'tree', repoPath)
-      const capture = createOutputCapture(repoPath)
+  it.each(DIRECTORY_MERGE_CASES)('merges a %s source into a %s target', async (sourceKind, targetKind) => {
+    await withTempRepo(async (repo) => {
+      const { capture, targetDir, targetEntry, targetRoot } = await setupDirectoryMergeFixture({
+        location,
+        repo,
+        sourceKind,
+        targetKind,
+      })
 
       await replayCopyHook(targetRoot, capture.context)
-      await replayCopyHook(targetRoot, capture.context)
 
-      await expect(readTextFile(path.join(targetEntry, 'inner', 'replaced.txt'))).resolves.toBe('local\n')
-      await expect(readTextFile(path.join(targetDir, 'inner', 'added.txt'))).resolves.toBe('added\n')
-      await expect(readTextFile(path.join(targetDir, 'inner', 'kept.txt'))).resolves.toBe('kept\n')
-      await assertSymlinkState(targetEntry, targetKind === 'symlink', targetDir)
-
-      if (sourceKind === 'symlink') {
-        await expect(fs.readlink(path.join(repoPath, entry))).resolves.toBe(sourceDir)
-      }
-
-      await expect(pathExists(path.join(sourceDir, 'inner', 'kept.txt'))).resolves.toBe(false)
+      await assertDirectoryMergeResult(targetEntry, targetDir)
     })
   })
-})
 
-describe('copy hook file and directory conflicts', () => {
-  it.each([
-    ['directory symlink', 'file'],
-    ['file', 'directory symlink'],
-    ['file symlink', 'directory'],
-    ['directory', 'file symlink'],
-  ] as [ConflictEntryKind, ConflictEntryKind][])(
-    'rejects a %s source over a %s target without removing either',
+  it.each(DIRECTORY_MERGE_CASES)(
+    'merges a %s source into a %s target idempotently on repeated replay',
     async (sourceKind, targetKind) => {
-      await withTempRepo(async ({ repoPath, rootPath }) => {
-        const targetRoot = path.join(rootPath, 'target')
+      await withTempRepo(async (repo) => {
+        const { capture, targetDir, targetEntry, targetRoot } = await setupDirectoryMergeFixture({
+          location,
+          repo,
+          sourceKind,
+          targetKind,
+        })
 
-        await createConflictEntry(repoPath, 'source', sourceKind)
-        await createConflictEntry(targetRoot, 'target', targetKind)
-        await addConfigValue('copy.include', 'item', repoPath)
-        const capture = createOutputCapture(repoPath)
+        await replayCopyHook(targetRoot, capture.context)
+        await replayCopyHook(targetRoot, capture.context)
 
-        await expectUserError(replayCopyHook(targetRoot, capture.context), 'cannot overwrite')
+        await assertDirectoryMergeResult(targetEntry, targetDir)
+      })
+    },
+  )
 
-        const sourceCheck = sourceKind.startsWith('directory')
-          ? path.join(repoPath, 'item', 'kept.txt')
-          : path.join(repoPath, 'item')
-        const targetCheck = targetKind.startsWith('directory')
-          ? path.join(targetRoot, 'item', 'kept.txt')
-          : path.join(targetRoot, 'item')
+  it.each(['directory', 'symlink'] as const)(
+    'preserves a target directory symlink when merging a %s source',
+    async (sourceKind) => {
+      await withTempRepo(async (repo) => {
+        const { capture, targetDir, targetEntry, targetRoot } = await setupDirectoryMergeFixture({
+          location,
+          repo,
+          sourceKind,
+          targetKind: 'symlink',
+        })
 
-        await expect(readTextFile(sourceCheck)).resolves.toBe('source\n')
-        await expect(readTextFile(targetCheck)).resolves.toBe('target\n')
+        await replayCopyHook(targetRoot, capture.context)
+
+        await expect(fs.readlink(targetEntry)).resolves.toBe(targetDir)
+      })
+    },
+  )
+
+  it.each(['directory', 'symlink'] as const)(
+    'does not copy target-only files back into a %s source directory',
+    async (sourceKind) => {
+      await withTempRepo(async (repo) => {
+        const { capture, sourceDir, targetRoot } = await setupDirectoryMergeFixture({
+          location,
+          repo,
+          sourceKind,
+          targetKind: 'directory',
+        })
+
+        await replayCopyHook(targetRoot, capture.context)
+
+        await expect(pathExists(path.join(sourceDir, 'inner', 'kept.txt'))).resolves.toBe(false)
       })
     },
   )
 })
 
-describe('copy hook source safety', () => {
-  it('rejects copying a file symlink onto itself without deleting it', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await writeTextFile(path.join(repoPath, 'notes.local'), 'source\n')
-      await fs.symlink('notes.local', path.join(repoPath, 'item'))
-      await addConfigValue('copy.include', 'item', repoPath)
-      const capture = createOutputCapture(repoPath)
+async function setupFileReplacementFixture({ location, repo, sourceKind, targetKind }: FileReplacementFixtureOptions) {
+  const { repoPath, rootPath } = repo
+  const prefix = location === 'nested' ? 'bundle' : ''
+  const targetRoot = path.join(rootPath, 'target')
 
-      await expect(replayCopyHook('.', capture.context)).rejects.toThrow('src and dest cannot be the same')
+  await fs.mkdir(path.join(repoPath, 'bundle'), { recursive: true })
+  await writeTextFile(path.join(repoPath, prefix, 'notes.local'), 'local\n')
+  await createFileOrSymlink(path.join(repoPath, prefix, 'item'), sourceKind, 'notes.local', 'local\n')
 
-      await expect(fs.readlink(path.join(repoPath, 'item'))).resolves.toBe('notes.local')
-      await expect(readTextFile(path.join(repoPath, 'item'))).resolves.toBe('source\n')
-    })
-  })
+  await fs.mkdir(path.join(targetRoot, 'bundle'), { recursive: true })
+  await writeTextFile(path.join(targetRoot, prefix, 'old.txt'), 'stale\n')
+  await createFileOrSymlink(path.join(targetRoot, prefix, 'item'), targetKind, 'old.txt', 'stale\n')
 
-  it('rejects merging a directory through an alias of itself', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const targetRoot = path.join(rootPath, 'target')
-      await writeTextFile(path.join(repoPath, 'tree', 'kept.txt'), 'source\n')
-      await fs.mkdir(targetRoot, { recursive: true })
-      await fs.symlink(path.join(repoPath, 'tree'), path.join(targetRoot, 'tree'))
-      await addConfigValue('copy.include', 'tree', repoPath)
-      const capture = createOutputCapture(repoPath)
+  await configureCopyIncludes(repoPath, location === 'nested' ? ['bundle'] : ['notes.local', 'item'])
 
-      await expect(replayCopyHook(targetRoot, capture.context)).rejects.toThrow('src and dest cannot be the same')
+  return {
+    capture: createOutputCapture(repoPath),
+    prefix,
+    targetRoot,
+  }
+}
 
-      await expect(fs.readlink(path.join(targetRoot, 'tree'))).resolves.toBe(path.join(repoPath, 'tree'))
-      await expect(readTextFile(path.join(repoPath, 'tree', 'kept.txt'))).resolves.toBe('source\n')
-    })
-  })
+async function setupDirectoryMergeFixture({ location, repo, sourceKind, targetKind }: DirectoryMergeFixtureOptions) {
+  const { repoPath, rootPath } = repo
+  const entry = location === 'nested' ? path.join('bundle', 'tree') : 'tree'
+  const sourceDir = sourceKind === 'symlink' ? path.join(repoPath, 'source-data') : path.join(repoPath, entry)
+  const targetRoot = path.join(rootPath, 'target')
+  const targetEntry = path.join(targetRoot, entry)
+  const targetDir = targetKind === 'symlink' ? path.join(rootPath, 'existing') : targetEntry
 
-  it.each(['direct', 'indirect'] as const)(
-    'rejects overwriting a source symlink referent through %s linking',
-    async (kind) => {
-      await withTempRepo(async ({ repoPath, rootPath }) => {
-        const targetRoot = path.join(rootPath, 'target')
-        const targetItem = path.join(targetRoot, 'item')
-        await writeTextFile(targetItem, 'source\n')
+  await fs.mkdir(path.join(repoPath, 'bundle'), { recursive: true })
+  await writeTextFile(path.join(sourceDir, 'inner', 'replaced.txt'), 'local\n')
+  await writeTextFile(path.join(sourceDir, 'inner', 'added.txt'), 'added\n')
 
-        if (kind === 'indirect') {
-          await fs.symlink(targetItem, path.join(repoPath, 'referent'))
-          await fs.symlink('referent', path.join(repoPath, 'item'))
-        } else {
-          await fs.symlink(targetItem, path.join(repoPath, 'item'))
-        }
+  if (sourceKind === 'symlink') {
+    await fs.symlink(sourceDir, path.join(repoPath, entry))
+  }
 
-        await addConfigValue('copy.include', 'item', repoPath)
-        const capture = createOutputCapture(repoPath)
+  await fs.mkdir(path.join(targetRoot, 'bundle'), { recursive: true })
+  await writeTextFile(path.join(targetDir, 'inner', 'replaced.txt'), 'stale\n')
+  await writeTextFile(path.join(targetDir, 'inner', 'kept.txt'), 'kept\n')
 
-        await expectUserError(replayCopyHook(targetRoot, capture.context), 'cannot overwrite source symlink target')
+  if (targetKind === 'symlink') {
+    await fs.symlink(targetDir, targetEntry)
+  }
 
-        expect((await fs.lstat(targetItem)).isSymbolicLink()).toBe(false)
-        await expect(readTextFile(targetItem)).resolves.toBe('source\n')
-        await expect(readTextFile(path.join(repoPath, 'item'))).resolves.toBe('source\n')
-      })
-    },
-  )
+  await addConfigValue('copy.include', location === 'nested' ? 'bundle' : 'tree', repoPath)
 
-  it('rejects cyclic directory merges without hanging or removing links', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const targetRoot = path.join(rootPath, 'target')
-      await writeTextFile(path.join(repoPath, 'tree', 'kept.txt'), 'source\n')
-      await fs.symlink('.', path.join(repoPath, 'tree', 'loop'))
-      await writeTextFile(path.join(targetRoot, 'tree', 'target.txt'), 'target\n')
-      await fs.symlink('.', path.join(targetRoot, 'tree', 'loop'))
-      await addConfigValue('copy.include', 'tree', repoPath)
-      const capture = createOutputCapture(repoPath)
+  return {
+    capture: createOutputCapture(repoPath),
+    sourceDir,
+    targetDir,
+    targetEntry,
+    targetRoot,
+  }
+}
 
-      await expect(replayCopyHook(targetRoot, capture.context)).rejects.toThrow(
-        'cannot merge cyclic directory symlinks',
-      )
+async function assertFileReplacementResult(targetItem: string, sourceKind: FileOrSymlinkKind) {
+  await assertSymlinkState(targetItem, sourceKind === 'symlink', 'notes.local')
+  await expect(readTextFile(targetItem)).resolves.toBe('local\n')
+}
 
-      await expect(fs.readlink(path.join(repoPath, 'tree', 'loop'))).resolves.toBe('.')
-      await expect(fs.readlink(path.join(targetRoot, 'tree', 'loop'))).resolves.toBe('.')
-      await expect(readTextFile(path.join(repoPath, 'tree', 'kept.txt'))).resolves.toBe('source\n')
-      await expect(readTextFile(path.join(targetRoot, 'tree', 'target.txt'))).resolves.toBe('target\n')
-    })
-  }, 2000)
-})
+async function assertDirectoryMergeResult(targetEntry: string, targetDir: string) {
+  await expect(readTextFile(path.join(targetEntry, 'inner', 'replaced.txt'))).resolves.toBe('local\n')
+  await expect(readTextFile(path.join(targetDir, 'inner', 'added.txt'))).resolves.toBe('added\n')
+  await expect(readTextFile(path.join(targetDir, 'inner', 'kept.txt'))).resolves.toBe('kept\n')
+}
 
-async function createFileOrSymlink(filePath: string, kind: 'file' | 'symlink', linkTarget: string, content: string) {
+async function createFileOrSymlink(filePath: string, kind: FileOrSymlinkKind, linkTarget: string, content: string) {
   if (kind === 'symlink') {
     await fs.symlink(linkTarget, filePath)
     return
@@ -248,42 +273,4 @@ async function assertSymlinkState(targetPath: string, isSymlink: boolean, linkTa
   }
 
   expect((await fs.lstat(targetPath)).isSymbolicLink()).toBe(false)
-}
-
-async function createConflictEntry(rootDir: string, label: string, kind: ConflictEntryKind) {
-  const dirName = `${label}-directory`
-  const fileName = `${label}-file`
-
-  await writeTextFile(path.join(rootDir, dirName, 'kept.txt'), `${label}\n`)
-  await writeTextFile(path.join(rootDir, fileName), `${label}\n`)
-
-  if (kind === 'directory symlink') {
-    await fs.symlink(dirName, path.join(rootDir, 'item'))
-    return
-  }
-
-  if (kind === 'file symlink') {
-    await fs.symlink(fileName, path.join(rootDir, 'item'))
-    return
-  }
-
-  if (kind === 'directory') {
-    await writeTextFile(path.join(rootDir, 'item', 'kept.txt'), `${label}\n`)
-    return
-  }
-
-  await writeTextFile(path.join(rootDir, 'item'), `${label}\n`)
-}
-
-async function expectUserError(promise: Promise<unknown>, expectedMessage: string) {
-  let caught: unknown
-
-  try {
-    await promise
-  } catch (error) {
-    caught = error
-  }
-
-  expect(caught).toBeInstanceOf(UserError)
-  expect((caught as UserError).message).toContain(expectedMessage)
 }

@@ -13,7 +13,7 @@ describe('merged branch formatting', () => {
     )
   })
 
-  it('formats merged branch statuses with colors', () => {
+  it('formats aligned merged branch statuses with colors', () => {
     const output = formatMergedBranchStatuses([
       { branch: 'main', kind: 'exact' },
       { branch: 'release', kind: 'merged-with-changes' },

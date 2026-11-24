@@ -79,6 +79,7 @@ async function runConfiguredCopy(targetRoot: string, context: CommandContext) {
   for (const relativePath of sourcePaths) {
     const sourcePath = path.join(sourceRoot, relativePath)
     const targetPath = path.join(targetRoot, relativePath)
+
     await fs.mkdir(path.dirname(targetPath), { recursive: true })
     await copySource(sourcePath, targetPath)
   }
@@ -134,20 +135,7 @@ async function prepareCopyTarget(sourcePath: string, targetPath: string, activeD
     : targetStats.isDirectory()
 
   if (sourceIsDirectory && targetIsDirectory) {
-    const [resolvedSource, resolvedTarget] = await Promise.all([fs.realpath(sourcePath), fs.realpath(targetPath)])
-    const directoryPair = JSON.stringify([resolvedSource, resolvedTarget])
-
-    if (activeDirectoryCopies.has(directoryPair)) {
-      throw new UserError(`cannot merge cyclic directory symlinks: ${sourcePath} -> ${targetPath}`)
-    }
-
-    activeDirectoryCopies.add(directoryPair)
-    try {
-      await copySource(resolvedSource, resolvedTarget, activeDirectoryCopies)
-    } finally {
-      activeDirectoryCopies.delete(directoryPair)
-    }
-
+    await mergeDirectoryTargets(sourcePath, targetPath, activeDirectoryCopies)
     return false
   }
 
@@ -172,6 +160,23 @@ async function prepareCopyTarget(sourcePath: string, targetPath: string, activeD
   await fs.unlink(targetPath)
 
   return true
+}
+
+async function mergeDirectoryTargets(sourcePath: string, targetPath: string, activeDirectoryCopies: Set<string>) {
+  const [resolvedSource, resolvedTarget] = await Promise.all([fs.realpath(sourcePath), fs.realpath(targetPath)])
+  const directoryPair = JSON.stringify([resolvedSource, resolvedTarget])
+
+  if (activeDirectoryCopies.has(directoryPair)) {
+    throw new UserError(`cannot merge cyclic directory symlinks: ${sourcePath} -> ${targetPath}`)
+  }
+
+  activeDirectoryCopies.add(directoryPair)
+
+  try {
+    await copySource(resolvedSource, resolvedTarget, activeDirectoryCopies)
+  } finally {
+    activeDirectoryCopies.delete(directoryPair)
+  }
 }
 
 async function getExistingCopyStats(filePath: string, followSymlinks = false) {

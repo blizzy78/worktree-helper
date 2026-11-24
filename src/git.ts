@@ -1,7 +1,13 @@
 import { spawn } from 'node:child_process'
 
 import { UserError } from './errors.js'
-import type { CommandContext, CommandResult } from './types.js'
+import type { CommandContext } from './types.js'
+
+interface CommandResult {
+  exitCode: number
+  stderr: string
+  stdout: string
+}
 
 interface RunGitOptions {
   allowFailure?: boolean
@@ -13,34 +19,6 @@ interface RunShellCommandOptions extends CommandContext {
   allowFailure?: boolean
   env?: NodeJS.ProcessEnv
   mirrorOutput?: boolean
-}
-
-export const DEFAULT_WORKTREES_DIR = '..'
-
-export async function runGit(args: string[], options: RunGitOptions = {}) {
-  const result = await runCommand('git', args, { cwd: options.cwd, env: options.env })
-
-  if (!options.allowFailure && result.exitCode !== 0) {
-    throw new UserError(formatGitError(args, result))
-  }
-
-  return result
-}
-
-export async function runBashCommand(command: string, options: RunShellCommandOptions = {}) {
-  const result = await runCommand('bash', ['-lc', command], {
-    cwd: options.cwd,
-    env: options.env,
-    mirrorOutput: options.mirrorOutput,
-    stderr: options.stderr,
-    stdout: options.stdout,
-  })
-
-  if (!options.allowFailure && result.exitCode !== 0) {
-    throw new UserError(formatShellError(command, result))
-  }
-
-  return result
 }
 
 export async function ensureBranchNameIsValid(branch: string, cwd?: string) {
@@ -94,6 +72,32 @@ export async function localBranchExists(branch: string, cwd?: string) {
   })
 
   return result.exitCode === 0
+}
+
+export async function runGit(args: string[], options: RunGitOptions = {}) {
+  const result = await runCommand('git', args, { cwd: options.cwd, env: options.env })
+
+  if (!options.allowFailure && result.exitCode !== 0) {
+    throw new UserError(formatGitError(args, result))
+  }
+
+  return result
+}
+
+export async function runBashCommand(command: string, options: RunShellCommandOptions = {}) {
+  const result = await runCommand('bash', ['-lc', command], {
+    cwd: options.cwd,
+    env: options.env,
+    mirrorOutput: options.mirrorOutput,
+    stderr: options.stderr,
+    stdout: options.stdout,
+  })
+
+  if (!options.allowFailure && result.exitCode !== 0) {
+    throw new UserError(formatShellError(command, result))
+  }
+
+  return result
 }
 
 function formatGitError(args: string[], result: CommandResult) {

@@ -102,7 +102,7 @@ describe('merge classification search limits', () => {
     })
   })
 
-  it('removes the merge classification search limit when given all', async () => {
+  it('removes the merge classification search limit when unlimited', async () => {
     await withTempRepo(async ({ repoPath }) => {
       const featurePath = await setupOverwrittenMergeHistory(repoPath, 51)
 

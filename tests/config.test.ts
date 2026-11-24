@@ -12,22 +12,24 @@ import { UserError } from '../src/errors.js'
 import { withTempRepo } from './helpers.js'
 
 describe('repository configuration properties', () => {
-  it('lists post-create hook configuration as multi-valued', () => {
-    expect(formatConfigProperties()).toContain(
-      'hook.post-create  yes           Commands to run from the new worktree after creation and configured copies complete.',
-    )
+  it('includes column headers when formatting configuration properties', () => {
+    const header = formatConfigProperties().split('\n')[0]
+
+    expect(header).toMatch(/^key\s+multi-valued\s+purpose$/u)
   })
 
-  it('lists copy.include as a multi-valued configuration property', () => {
-    expect(formatConfigProperties()).toContain(
-      'copy.include      yes           Glob patterns for files or directories to copy during new and run-hook copy.',
-    )
-  })
+  it('lists all recognized configuration properties with multi-valued flags', () => {
+    const rows = formatConfigProperties()
+      .split('\n')
+      .slice(1)
+      .map((line) => line.split(/\s{2,}/u).slice(0, 2))
 
-  it('lists copy.exclude as a multi-valued configuration property', () => {
-    expect(formatConfigProperties()).toContain(
-      'copy.exclude      yes           Glob patterns for files or directories to exclude from copy candidates during new and run-hook copy.',
-    )
+    expect(rows).toEqual([
+      ['copy.exclude', 'yes'],
+      ['copy.include', 'yes'],
+      ['hook.post-create', 'yes'],
+      ['worktrees.dir', 'no'],
+    ])
   })
 
   it('returns the default worktrees directory when unset', async () => {
@@ -38,7 +40,7 @@ describe('repository configuration properties', () => {
 })
 
 describe('repository configuration read and write', () => {
-  it('fails to read the worktrees directory when it is unset', async () => {
+  it('fails to read an unset configuration property', async () => {
     await withTempRepo(async ({ repoPath }) => {
       await expect(getConfigValues('worktrees.dir', repoPath)).rejects.toThrow(
         new UserError('configuration property is not set: wth.worktrees.dir'),

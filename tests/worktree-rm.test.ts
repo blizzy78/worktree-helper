@@ -7,29 +7,68 @@ import { createWorktree, listWorktrees, removeWorktree, type RemoveWorktreeResul
 import { branchExists, commitFile, pathExists, withTempRepo, writeTextFile } from './helpers.js'
 
 describe('worktree removal behavior', () => {
-  it('removes a worktree by branch name while keeping the branch', async () => {
+  it('reports that the branch was kept by default', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       await createWorktree('alpha', { cwd: repoPath })
 
       const result = await removeWorktree('alpha', { cwd: repoPath })
-      const alphaPath = path.join(rootPath, 'alpha')
 
-      expect(result).toEqual({ branchDeleted: false, path: alphaPath } satisfies RemoveWorktreeResult)
-      await expect(pathExists(alphaPath)).resolves.toBe(false)
-      await expect(branchExists('alpha', repoPath)).resolves.toBe(true)
+      expect(result).toEqual({
+        branchDeleted: false,
+        path: path.join(rootPath, 'alpha'),
+      } satisfies RemoveWorktreeResult)
+    })
+  })
+
+  it('deletes the worktree directory', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await createWorktree('alpha', { cwd: repoPath })
+
+      await removeWorktree('alpha', { cwd: repoPath })
+
+      await expect(pathExists(path.join(rootPath, 'alpha'))).resolves.toBe(false)
+    })
+  })
+
+  it('unregisters the removed worktree from git worktree list', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await createWorktree('alpha', { cwd: repoPath })
+
+      await removeWorktree('alpha', { cwd: repoPath })
+
       expect((await listWorktrees(repoPath)).some((worktree) => worktree.branch === 'alpha')).toBe(false)
     })
   })
 
-  it('removes a worktree and deletes its branch when deleteBranch is enabled', async () => {
+  it('keeps the branch by default when removing a worktree', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await createWorktree('alpha', { cwd: repoPath })
+
+      await removeWorktree('alpha', { cwd: repoPath })
+
+      await expect(branchExists('alpha', repoPath)).resolves.toBe(true)
+    })
+  })
+
+  it('reports that the branch was deleted when deleteBranch is enabled', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       await createWorktree('alpha', { cwd: repoPath })
 
       const result = await removeWorktree('alpha', { cwd: repoPath, deleteBranch: true })
-      const alphaPath = path.join(rootPath, 'alpha')
 
-      expect(result).toEqual({ branchDeleted: true, path: alphaPath } satisfies RemoveWorktreeResult)
-      await expect(pathExists(alphaPath)).resolves.toBe(false)
+      expect(result).toEqual({
+        branchDeleted: true,
+        path: path.join(rootPath, 'alpha'),
+      } satisfies RemoveWorktreeResult)
+    })
+  })
+
+  it('deletes the branch when deleteBranch is enabled', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await createWorktree('alpha', { cwd: repoPath })
+
+      await removeWorktree('alpha', { cwd: repoPath, deleteBranch: true })
+
       await expect(branchExists('alpha', repoPath)).resolves.toBe(false)
     })
   })
@@ -63,14 +102,11 @@ describe('worktree removal behavior', () => {
 
 describe('worktree forced cleanup and errors', () => {
   it('force-deletes an unmerged branch when force and deleteBranch are enabled', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath }) => {
       await createUnmergedBranchWorktree(repoPath)
 
-      const result = await removeWorktree('alpha', { cwd: repoPath, deleteBranch: true, force: true })
-      const alphaPath = path.join(rootPath, 'alpha')
+      await removeWorktree('alpha', { cwd: repoPath, deleteBranch: true, force: true })
 
-      expect(result).toEqual({ branchDeleted: true, path: alphaPath } satisfies RemoveWorktreeResult)
-      await expect(pathExists(alphaPath)).resolves.toBe(false)
       await expect(branchExists('alpha', repoPath)).resolves.toBe(false)
     })
   })
@@ -84,16 +120,12 @@ describe('worktree forced cleanup and errors', () => {
   })
 
   it('force-removes a dirty worktree', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath }) => {
       const alphaPath = await createWorktree('alpha', { cwd: repoPath })
       await writeTextFile(path.join(alphaPath, 'dirty.txt'), 'dirty\n')
 
-      const result = await removeWorktree('alpha', { cwd: repoPath, force: true })
+      await removeWorktree('alpha', { cwd: repoPath, force: true })
 
-      expect(result).toEqual({
-        branchDeleted: false,
-        path: path.join(rootPath, 'alpha'),
-      } satisfies RemoveWorktreeResult)
       await expect(pathExists(alphaPath)).resolves.toBe(false)
     })
   })
