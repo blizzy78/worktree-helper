@@ -52,6 +52,20 @@ describe('CLI repository preflight outside a git repository', () => {
   it.each([
     [['config', 'get'], "error: missing required argument 'key'"],
     [['new'], "error: missing required argument 'branch'"],
+    [['new', 'alpha', '--dir', ''], "error: option '-d, --dir <directory>' argument '' is invalid. must not be empty"],
+    [['new', 'alpha', '-d', ''], "error: option '-d, --dir <directory>' argument '' is invalid. must not be empty"],
+    [
+      ['merged', '-n', '0'],
+      'error: option \'-n, --number <number>\' argument \'0\' is invalid. must be a positive integer or "all"',
+    ],
+    [
+      ['merged', '--number', 'invalid'],
+      'error: option \'-n, --number <number>\' argument \'invalid\' is invalid. must be a positive integer or "all"',
+    ],
+    [
+      ['merged', '--number='],
+      'error: option \'-n, --number <number>\' argument \'\' is invalid. must be a positive integer or "all"',
+    ],
     [['run-hook', 'missing', 'anything'], "error: unknown command 'missing'"],
     [['run-hook', 'copy'], "error: missing required argument 'directory'"],
     [['run-hook', 'post-create'], "error: missing required argument 'directory'"],

@@ -1,10 +1,10 @@
-import { Command, CommanderError } from 'commander'
+import { Command, CommanderError, InvalidArgumentError } from 'commander'
 
 import { addConfigValue, formatConfigProperties, getConfigValues, removeConfigValue, setConfigValue } from './config.js'
 import { UserError } from './errors.js'
 import { ensureInsideGitRepository } from './git.js'
 import { replayCopyHook, replayPostCreateHook } from './hooks.js'
-import { formatMergedBranchStatuses, getMergedBranchStatuses } from './merged.js'
+import { formatMergedBranchStatuses, getMergedBranchStatuses, type MergedSearchLimit } from './merged.js'
 import type { CommandContext, OutputWriter } from './types.js'
 import { createWorktree, formatWorktreeList, listWorktrees, removeWorktree } from './worktrees.js'
 
@@ -152,9 +152,14 @@ function configureWorktreeCommands(program: Command, context: ResolvedCommandCon
     .command('new')
     .description('Create a new worktree for a branch')
     .argument('<branch>', 'branch to create')
-    .option('--from <commit-ish>', 'commit-ish to branch from')
-    .action(async (branch: string, options: { from?: string }) => {
-      const worktreePath = await createWorktree(branch, options.from, context)
+    .option('-f, --from <commit-ish>', 'commit-ish to branch from')
+    .option(
+      '-d, --dir <directory>',
+      'directory where the new worktree is created (absolute or relative to the current worktree root)',
+      parseWorktreeDirOption,
+    )
+    .action(async (branch: string, options: { dir?: string; from?: string }) => {
+      const worktreePath = await createWorktree(branch, { ...context, dir: options.dir, from: options.from })
       context.stdout.write(`Created worktree for branch ${branch} in ${worktreePath}\n`)
     })
 
@@ -169,9 +174,13 @@ function configureWorktreeCommands(program: Command, context: ResolvedCommandCon
   program
     .command('merged')
     .description('Check whether the current worktree branch has been merged into other local branches')
-    .option('-n, --number <number>', 'maximum target branch commits to check (default: 50, use "all" for no cap)')
+    .option(
+      '-n, --number <number>',
+      'maximum target branch commits to check (default: 50, use "all" for no cap)',
+      parseMergedNumberOption,
+    )
     .argument('[branches...]', 'optional local branches to compare against')
-    .action(async (branches: string[], options: { number?: string }) => {
+    .action(async (branches: string[], options: { number?: MergedSearchLimit }) => {
       const statuses = await getMergedBranchStatuses(branches, context.cwd, options.number)
 
       context.stdout.write(`${formatMergedBranchStatuses(statuses)}\n`)
@@ -197,6 +206,28 @@ function configureWorktreeCommands(program: Command, context: ResolvedCommandCon
 
       context.stdout.write(`Deleted worktree ${result.path} for branch ${branch}\n`)
     })
+}
+
+function parseWorktreeDirOption(value: string) {
+  if (value === '') {
+    throw new InvalidArgumentError('must not be empty')
+  }
+
+  return value
+}
+
+function parseMergedNumberOption(value: string): MergedSearchLimit {
+  if (value === 'all') {
+    return 'all'
+  }
+
+  const parsed = Number(value)
+
+  if (!/^\d+$/u.test(value) || !Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new InvalidArgumentError('must be a positive integer or "all"')
+  }
+
+  return parsed
 }
 
 function writeLines(values: string[], stdout: OutputWriter) {

@@ -4,5 +4,5 @@ import { createOutputCapture } from './helpers.js'
 
 describeCopySourceTests('worktree creation copy sources', async ({ repoPath }) => {
   const capture = createOutputCapture(repoPath)
-  return await createWorktree('alpha', undefined, capture.context)
+  return await createWorktree('alpha', capture.context)
 })

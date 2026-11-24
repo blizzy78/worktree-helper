@@ -11,8 +11,8 @@ type WorktreeEntry = Pick<WorktreeInfo, 'branch' | 'path'>
 describe('worktree listing', () => {
   it('lists all worktrees for the repository', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
-      await createWorktree('alpha', undefined, { cwd: repoPath })
-      await createWorktree('beta', undefined, { cwd: repoPath })
+      await createWorktree('alpha', { cwd: repoPath })
+      await createWorktree('beta', { cwd: repoPath })
 
       const worktrees = await listWorktrees(repoPath)
 

@@ -17,11 +17,17 @@ export interface MergedBranchStatus {
   searchLimit?: number
 }
 
+export type MergedSearchLimit = number | 'all'
+
 type MergedStatusKind = 'exact' | 'merged-with-changes' | 'partial-or-none'
 const DEFAULT_TARGET_HISTORY_SEARCH_LIMIT = 50
 
-export async function getMergedBranchStatuses(targetBranches?: string[], cwd?: string, searchLimit?: string | number) {
-  const effectiveSearchLimit = parseMergedSearchLimit(searchLimit)
+export async function getMergedBranchStatuses(
+  targetBranches?: string[],
+  cwd?: string,
+  searchLimit?: MergedSearchLimit,
+) {
+  const effectiveSearchLimit = searchLimit === 'all' ? undefined : (searchLimit ?? DEFAULT_TARGET_HISTORY_SEARCH_LIMIT)
   const currentBranch = await getCurrentBranch(cwd)
   const localBranches = await listLocalBranches(cwd)
   const comparisonBranches = resolveComparisonBranches(currentBranch, localBranches, targetBranches)
@@ -133,24 +139,6 @@ function getStatusColor(kind: MergedStatusKind) {
       return COLOR_RED
     }
   }
-}
-
-function parseMergedSearchLimit(value: string | number | undefined) {
-  if (value === undefined) {
-    return DEFAULT_TARGET_HISTORY_SEARCH_LIMIT
-  }
-
-  if (value === 'all') {
-    return undefined
-  }
-
-  const parsed = Number(value)
-
-  if ((typeof value === 'string' && !/^\d+$/u.test(value)) || !Number.isSafeInteger(parsed) || parsed < 1) {
-    throw new UserError(`merged requires -n, --number to be a positive integer or "all": ${value}`)
-  }
-
-  return parsed
 }
 
 interface MergeClassificationContext {

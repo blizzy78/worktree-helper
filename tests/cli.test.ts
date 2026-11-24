@@ -12,6 +12,7 @@ import {
   git,
   invokeCLI,
   pathExists,
+  setupOverwrittenMergeHistory,
   withTempDir,
   withTempRepo,
   writeTextFile,
@@ -37,6 +38,18 @@ describe('CLI help and argument validation', () => {
 
       expect(result.exitCode).toBe(0)
       expect(result.stdout).toContain(expectedHelp)
+    })
+  })
+
+  it.each([
+    ['source revision flag', '-f, --from <commit-ish>'],
+    ['explicit directory flag', '-d, --dir <directory>'],
+  ])('lists the %s in new --help outside a git repository', async (_label, expectedOption) => {
+    await withTempDir(async (rootPath) => {
+      const result = await invokeCLI(['new', '--help'], rootPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain(expectedOption)
     })
   })
 
@@ -104,7 +117,7 @@ describe('CLI config command wiring', () => {
   })
 })
 
-describe('CLI worktree command wiring', () => {
+describe('CLI new command wiring', () => {
   it('formats created worktree output on new', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       const result = await invokeCLI(['new', 'topic'], repoPath)
@@ -114,22 +127,75 @@ describe('CLI worktree command wiring', () => {
     })
   })
 
-  it('forwards --from on new to branch from the requested commit-ish', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      await git(['branch', 'seed'], repoPath)
-      await commitFile(repoPath, 'README.md', 'initial\nsecond\n', 'second')
-      const seedHead = await git(['rev-parse', 'seed'], repoPath)
+  it.each([[['new', '--from', 'seed', 'topic']], [['new', '-f', 'seed', 'topic']]])(
+    'forwards source revision flag for %s',
+    async (argv) => {
+      await withTempRepo(async ({ repoPath, rootPath }) => {
+        await git(['branch', 'seed'], repoPath)
+        await commitFile(repoPath, 'README.md', 'initial\nsecond\n', 'second')
+        const seedHead = await git(['rev-parse', 'seed'], repoPath)
 
-      const result = await invokeCLI(['new', '--from', 'seed', 'topic'], repoPath)
+        const result = await invokeCLI(argv, repoPath)
+
+        expect(result.exitCode).toBe(0)
+        await expect(git(['rev-parse', 'HEAD'], path.join(rootPath, 'topic'))).resolves.toBe(seedHead)
+      })
+    },
+  )
+
+  it.each([[['new', '--dir', '../custom-topic', 'topic']], [['new', '-d', '../custom-topic', 'topic']]])(
+    'forwards explicit directory flag on new for %s',
+    async (argv) => {
+      await withTempRepo(async ({ repoPath, rootPath }) => {
+        const expectedPath = path.join(rootPath, 'custom-topic')
+
+        const result = await invokeCLI(argv, repoPath)
+
+        expect(result.exitCode).toBe(0)
+        await expect(pathExists(expectedPath)).resolves.toBe(true)
+      })
+    },
+  )
+
+  it.each([[['new', '--dir', '../custom-topic', 'topic']], [['new', '-d', '../custom-topic', 'topic']]])(
+    'formats created worktree output with explicit directory flag for %s',
+    async (argv) => {
+      await withTempRepo(async ({ repoPath, rootPath }) => {
+        const expectedPath = path.join(rootPath, 'custom-topic')
+
+        const result = await invokeCLI(argv, repoPath)
+
+        expect(result.exitCode).toBe(0)
+        expect(result.stdout).toBe(`Created worktree for branch topic in ${expectedPath}\n`)
+      })
+    },
+  )
+
+  it('accepts a whitespace-only --dir value on new', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const expectedPath = path.join(repoPath, '   ')
+
+      const result = await invokeCLI(['new', '--dir', '   ', 'topic'], repoPath)
 
       expect(result.exitCode).toBe(0)
-      await expect(git(['rev-parse', 'HEAD'], path.join(rootPath, 'topic'))).resolves.toBe(seedHead)
+      expect(result.stdout).toBe(`Created worktree for branch topic in ${expectedPath}\n`)
     })
   })
 
+  it('rejects an empty --dir value on new', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const result = await invokeCLI(['new', '--dir', '', 'topic'], repoPath)
+
+      expect(result.exitCode).toBe(1)
+      expect(result.stderr).toContain("error: option '-d, --dir <directory>' argument '' is invalid. must not be empty")
+    })
+  })
+})
+
+describe('CLI worktree command wiring', () => {
   it('formats worktree list output for ls', async () => {
     await withTempRepo(async ({ repoPath }) => {
-      await createWorktree('alpha', undefined, { cwd: repoPath })
+      await createWorktree('alpha', { cwd: repoPath })
 
       const result = await invokeCLI(['ls'], repoPath)
 
@@ -141,7 +207,7 @@ describe('CLI worktree command wiring', () => {
 
   it('formats rm output when keeping the branch', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
-      await createWorktree('alpha', undefined, { cwd: repoPath })
+      await createWorktree('alpha', { cwd: repoPath })
 
       const result = await invokeCLI(['rm', 'alpha'], repoPath)
 
@@ -152,7 +218,7 @@ describe('CLI worktree command wiring', () => {
 
   it('formats rm output when deleting the branch with -B', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
-      await createWorktree('beta', undefined, { cwd: repoPath })
+      await createWorktree('beta', { cwd: repoPath })
 
       const result = await invokeCLI(['rm', '-B', 'beta'], repoPath)
 
@@ -163,7 +229,7 @@ describe('CLI worktree command wiring', () => {
 
   it('forwards -B on rm to delete the branch', async () => {
     await withTempRepo(async ({ repoPath }) => {
-      await createWorktree('beta', undefined, { cwd: repoPath })
+      await createWorktree('beta', { cwd: repoPath })
 
       const result = await invokeCLI(['rm', '-B', 'beta'], repoPath)
 
@@ -174,7 +240,7 @@ describe('CLI worktree command wiring', () => {
 
   it('forwards --force on rm to remove a dirty worktree', async () => {
     await withTempRepo(async ({ repoPath }) => {
-      const alphaPath = await createWorktree('alpha', undefined, { cwd: repoPath })
+      const alphaPath = await createWorktree('alpha', { cwd: repoPath })
       await writeTextFile(path.join(alphaPath, 'dirty.txt'), 'dirty\n')
 
       const result = await invokeCLI(['rm', '--force', 'alpha'], repoPath)
@@ -197,10 +263,7 @@ describe('CLI merged command wiring', () => {
 
   it('forwards the -n search limit on merged', async () => {
     await withTempRepo(async ({ repoPath }) => {
-      const featurePath = await createWorktree('feature', undefined, { cwd: repoPath })
-      await commitFile(featurePath, 'feature.txt', 'feature\n', 'feature')
-      await commitFile(repoPath, 'feature.txt', 'feature\n', 'copied')
-      await commitFile(repoPath, 'feature.txt', 'rewrite\n', 'rewrite')
+      const featurePath = await setupOverwrittenMergeHistory(repoPath, 0)
 
       const result = await invokeCLI(['merged', '-n', '1', 'main'], featurePath)
 
@@ -211,12 +274,37 @@ describe('CLI merged command wiring', () => {
     })
   })
 
-  it('reports invalid --number values on merged to stderr', async () => {
+  it('forwards the all search limit on merged beyond the default search window', async () => {
     await withTempRepo(async ({ repoPath }) => {
-      const result = await invokeCLI(['merged', '--number=0'], repoPath)
+      const featurePath = await setupOverwrittenMergeHistory(repoPath, 51)
+
+      const result = await invokeCLI(['merged', '--number', 'all', 'main'], featurePath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toBe('\u001B[32mmain\u001B[0m  \u001B[32mexact\u001B[0m\n')
+    })
+  })
+
+  it.each([
+    ['empty', ''],
+    ['zero', '0'],
+    ['negative', '-1'],
+    ['non-integer', '1.5'],
+    ['non-numeric', 'invalid'],
+    ['decimal', '1.0'],
+    ['exponential', '1e2'],
+    ['hexadecimal', '0x10'],
+    ['whitespace-padded', ' 5 '],
+    ['unsafe integer', '9007199254740992'],
+    ['oversized', '1e30'],
+  ])('rejects a %s --number value on merged', async (_label, value) => {
+    await withTempRepo(async ({ repoPath }) => {
+      const result = await invokeCLI(['merged', `--number=${value}`], repoPath)
 
       expect(result.exitCode).toBe(1)
-      expect(result.stderr).toContain('merged requires -n, --number to be a positive integer or "all": 0')
+      expect(result.stderr).toContain(
+        `error: option '-n, --number <number>' argument '${value}' is invalid. must be a positive integer or "all"`,
+      )
     })
   })
 })

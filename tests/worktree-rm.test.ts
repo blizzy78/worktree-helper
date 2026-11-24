@@ -9,7 +9,7 @@ import { branchExists, commitFile, pathExists, withTempRepo, writeTextFile } fro
 describe('worktree removal behavior', () => {
   it('removes a worktree by branch name while keeping the branch', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
-      await createWorktree('alpha', undefined, { cwd: repoPath })
+      await createWorktree('alpha', { cwd: repoPath })
 
       const result = await removeWorktree('alpha', { cwd: repoPath })
       const alphaPath = path.join(rootPath, 'alpha')
@@ -23,7 +23,7 @@ describe('worktree removal behavior', () => {
 
   it('removes a worktree and deletes its branch when deleteBranch is enabled', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
-      await createWorktree('alpha', undefined, { cwd: repoPath })
+      await createWorktree('alpha', { cwd: repoPath })
 
       const result = await removeWorktree('alpha', { cwd: repoPath, deleteBranch: true })
       const alphaPath = path.join(rootPath, 'alpha')
@@ -85,7 +85,7 @@ describe('worktree forced cleanup and errors', () => {
 
   it('force-removes a dirty worktree', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
-      const alphaPath = await createWorktree('alpha', undefined, { cwd: repoPath })
+      const alphaPath = await createWorktree('alpha', { cwd: repoPath })
       await writeTextFile(path.join(alphaPath, 'dirty.txt'), 'dirty\n')
 
       const result = await removeWorktree('alpha', { cwd: repoPath, force: true })
@@ -100,7 +100,7 @@ describe('worktree forced cleanup and errors', () => {
 
   it('fails when the working directory is inside the target worktree', async () => {
     await withTempRepo(async ({ repoPath }) => {
-      const alphaPath = await createWorktree('alpha', undefined, { cwd: repoPath })
+      const alphaPath = await createWorktree('alpha', { cwd: repoPath })
 
       await expect(removeWorktree('alpha', { cwd: alphaPath })).rejects.toThrow(
         new UserError(`current working directory is inside worktree: ${alphaPath}`),
@@ -118,7 +118,7 @@ describe('worktree forced cleanup and errors', () => {
 })
 
 async function createUnmergedBranchWorktree(repoPath: string) {
-  const alphaPath = await createWorktree('alpha', undefined, { cwd: repoPath })
+  const alphaPath = await createWorktree('alpha', { cwd: repoPath })
   await commitFile(alphaPath, 'README.md', 'initial\nalpha\n', 'alpha')
   return alphaPath
 }

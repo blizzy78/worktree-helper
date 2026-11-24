@@ -4,6 +4,7 @@ import path from 'node:path'
 import { runCLI } from '../src/cli.js'
 import { runGit } from '../src/git.js'
 import type { CommandContext, OutputWriter } from '../src/types.js'
+import { createWorktree } from '../src/worktrees.js'
 
 interface CLIResult {
   exitCode: number
@@ -102,6 +103,19 @@ export async function branchExists(branch: string, cwd: string) {
 export async function gitExitCode(args: string[], cwd: string) {
   const result = await runGit(args, { allowFailure: true, cwd })
   return result.exitCode
+}
+
+export async function setupOverwrittenMergeHistory(repoPath: string, laterCommits: number) {
+  const featurePath = await createWorktree('feature', { cwd: repoPath })
+  await commitFile(featurePath, 'feature.txt', 'feature\n', 'feature')
+  await commitFile(repoPath, 'feature.txt', 'feature\n', 'copied')
+  await commitFile(repoPath, 'feature.txt', 'rewrite\n', 'rewrite')
+
+  for (let index = 1; index <= laterCommits; index += 1) {
+    await commitFile(repoPath, `later-${index}.txt`, `${index}\n`, `later-${index}`)
+  }
+
+  return featurePath
 }
 
 export async function commitFile(repoPath: string, relativePath: string, content: string, message: string) {

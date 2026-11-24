@@ -15,6 +15,11 @@ import {
 import { runWorktreeCreatedHooks } from './hooks.js'
 import type { CommandContext, WorktreeInfo } from './types.js'
 
+interface CreateWorktreeOptions extends CommandContext {
+  dir?: string
+  from?: string
+}
+
 interface RemoveWorktreeOptions {
   cwd?: string
   deleteBranch?: boolean
@@ -31,8 +36,8 @@ export async function listWorktrees(cwd?: string) {
   return parseWorktreeList(result.stdout)
 }
 
-export async function createWorktree(branch: string, from?: string, context: CommandContext = {}) {
-  const { cwd } = context
+export async function createWorktree(branch: string, options: CreateWorktreeOptions = {}) {
+  const { cwd, dir, from } = options
 
   await ensureBranchNameIsValid(branch, cwd)
   await ensureBranchDoesNotExist(branch, cwd)
@@ -41,8 +46,9 @@ export async function createWorktree(branch: string, from?: string, context: Com
     await ensureRevisionExists(from, cwd)
   }
 
-  const targetPath = await resolveWorktreePath(branch, cwd)
+  const targetPath = await resolveWorktreePath(branch, dir, cwd)
 
+  await ensureTargetPathDoesNotExist(targetPath)
   await fs.mkdir(path.dirname(targetPath), { recursive: true })
 
   const args = ['worktree', 'add', '-b', branch, targetPath]
@@ -52,7 +58,7 @@ export async function createWorktree(branch: string, from?: string, context: Com
   }
 
   await runGit(args, { cwd })
-  await runWorktreeCreatedHooks(targetPath, context)
+  await runWorktreeCreatedHooks(targetPath, options)
   return targetPath
 }
 
@@ -60,6 +66,24 @@ async function ensureBranchDoesNotExist(branch: string, cwd?: string) {
   if (await localBranchExists(branch, cwd)) {
     throw new UserError(`local branch already exists: ${branch}`)
   }
+}
+
+async function ensureTargetPathDoesNotExist(targetPath: string) {
+  try {
+    await fs.lstat(targetPath)
+  } catch (error) {
+    if (isENOENTError(error)) {
+      return
+    }
+
+    throw error
+  }
+
+  throw new UserError(`target path already exists: ${targetPath}`)
+}
+
+function isENOENTError(error: unknown) {
+  return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
 
 export async function removeWorktree(branch: string, options: RemoveWorktreeOptions = {}) {
@@ -134,7 +158,12 @@ export function formatWorktreeList(worktrees: WorktreeInfo[]) {
   )
 }
 
-async function resolveWorktreePath(branch: string, cwd?: string) {
+async function resolveWorktreePath(branch: string, dir?: string, cwd?: string) {
+  if (dir !== undefined) {
+    const rootPath = await getCurrentWorktreeRoot(cwd)
+    return path.resolve(rootPath, dir)
+  }
+
   const [rootPath, configuredDirectory] = await Promise.all([getCurrentWorktreeRoot(cwd), getWorktreesDirectory(cwd)])
 
   return path.resolve(rootPath, configuredDirectory, branch)
