@@ -31,6 +31,7 @@
 - Code smells for internal seams:
   - Defensive collection copies.
   - Unmodifiable wrappers for collections.
+- CLI args must be validated as early as possible.
 
 ### Backward Compatibility
 
@@ -38,7 +39,9 @@
 
 ### Testing
 
-- Aggressively avoid low-quality tests. Avoid tautological tests.
+- Aggressively avoid low-quality tests.
+  - Avoid tautological tests.
+  - Avoid asserting `--help` output.
 - Tests must test actual business behavior, not merely dependencies behaving correctly.
   - Exception: Tests may verify test support mechanics.
 - Test the current contract: use currently defined fields, variants, and versions in accepted-input cases. Add cross-version cases only when two concrete, supported versions must interoperate.
