@@ -43,7 +43,6 @@ async function runConfiguredPostCreateHooks(targetPath: string, context: Command
 
   for (const command of commands) {
     const result = await runBashCommand(command, {
-      allowFailure: true,
       cwd: targetPath,
       mirrorOutput: true,
       stderr: context.stderr,

@@ -16,7 +16,6 @@ interface RunGitOptions {
 }
 
 interface RunShellCommandOptions extends CommandContext {
-  allowFailure?: boolean
   env?: NodeJS.ProcessEnv
   mirrorOutput?: boolean
 }
@@ -85,19 +84,13 @@ export async function runGit(args: string[], options: RunGitOptions = {}) {
 }
 
 export async function runBashCommand(command: string, options: RunShellCommandOptions = {}) {
-  const result = await runCommand('bash', ['-lc', command], {
+  return await runCommand('bash', ['-lc', command], {
     cwd: options.cwd,
     env: options.env,
     mirrorOutput: options.mirrorOutput,
     stderr: options.stderr,
     stdout: options.stdout,
   })
-
-  if (!options.allowFailure && result.exitCode !== 0) {
-    throw new UserError(formatShellError(command, result))
-  }
-
-  return result
 }
 
 function formatGitError(args: string[], result: CommandResult) {
@@ -108,16 +101,6 @@ function formatGitError(args: string[], result: CommandResult) {
   }
 
   return `git ${args.join(' ')} failed with exit code ${result.exitCode}`
-}
-
-function formatShellError(command: string, result: CommandResult) {
-  const message = result.stderr.trim() || result.stdout.trim()
-
-  if (message.length > 0) {
-    return message
-  }
-
-  return `bash -lc ${JSON.stringify(command)} failed with exit code ${result.exitCode}`
 }
 
 async function runCommand(command: string, args: string[], options: RunShellCommandOptions = {}) {

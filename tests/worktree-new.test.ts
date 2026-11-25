@@ -54,6 +54,14 @@ describe('worktree creation basics', () => {
     })
   })
 
+  it('fails when the branch name is invalid', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await expect(createWorktree('bad..branch', { cwd: repoPath })).rejects.toThrow(
+        new UserError('invalid branch name: bad..branch'),
+      )
+    })
+  })
+
   it('fails when the branch already exists', async () => {
     await withTempRepo(async ({ repoPath }) => {
       await git(['branch', 'alpha'], repoPath)
@@ -154,7 +162,9 @@ describe('worktree creation post-create hooks', () => {
       await expect(readTextFile(path.join(rootPath, 'alpha', 'hook-settings'))).resolves.toBe('local-settings\n')
     })
   })
+})
 
+describe('worktree creation post-create hook output and failures', () => {
   it('fails when a post-create hook command exits non-zero', async () => {
     await withTempRepo(async ({ repoPath }) => {
       await addConfigValue('hook.post-create', 'exit 7', repoPath)
@@ -175,6 +185,17 @@ describe('worktree creation post-create hooks', () => {
       await expect(createWorktree('alpha', capture.context)).rejects.toThrow(UserError)
 
       expect(capture.stdout).toContain('before-fail')
+    })
+  })
+
+  it('mirrors post-create hook stderr output', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await addConfigValue('hook.post-create', 'echo hook-warning >&2', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await createWorktree('alpha', capture.context)
+
+      expect(capture.stderr).toContain('hook-warning')
     })
   })
 })

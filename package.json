@@ -15,7 +15,7 @@
     "build": "rollup -c",
     "postbuild": "shx chmod +x dist/worktree-helper.js",
     "lint": "eslint . && tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --coverage"
   },
   "dependencies": {
     "commander": "15.1.0",
@@ -30,6 +30,7 @@
     "@total-typescript/ts-reset": "0.6.1",
     "@tsconfig/node24": "24.0.6",
     "@types/node": "26.6.6",
+    "@vitest/coverage-v8": "5.1.1",
     "eslint": "10.15.0",
     "globals": "17.14.0",
     "prettier": "3.10.1",

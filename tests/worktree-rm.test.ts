@@ -1,10 +1,11 @@
+import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
 import { UserError } from '../src/errors.js'
 import { createWorktree, listWorktrees, removeWorktree, type RemoveWorktreeResult } from '../src/worktrees.js'
-import { branchExists, commitFile, pathExists, withTempRepo, writeTextFile } from './helpers.js'
+import { branchExists, commitFile, git, pathExists, withTempRepo, writeTextFile } from './helpers.js'
 
 describe('worktree removal behavior', () => {
   it('reports that the branch was kept by default', async () => {
@@ -119,6 +120,16 @@ describe('worktree forced cleanup and errors', () => {
     })
   })
 
+  it('fails when the local branch has no checked-out worktree', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await git(['branch', 'orphan'], repoPath)
+
+      await expect(removeWorktree('orphan', { cwd: repoPath })).rejects.toThrow(
+        new UserError('worktree does not exist for branch: orphan'),
+      )
+    })
+  })
+
   it('force-removes a dirty worktree', async () => {
     await withTempRepo(async ({ repoPath }) => {
       const alphaPath = await createWorktree('alpha', { cwd: repoPath })
@@ -135,6 +146,18 @@ describe('worktree forced cleanup and errors', () => {
       const alphaPath = await createWorktree('alpha', { cwd: repoPath })
 
       await expect(removeWorktree('alpha', { cwd: alphaPath })).rejects.toThrow(
+        new UserError(`current working directory is inside worktree: ${alphaPath}`),
+      )
+    })
+  })
+
+  it('fails when the working directory is in a nested subdirectory of the target worktree', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const alphaPath = await createWorktree('alpha', { cwd: repoPath })
+      const nestedDir = path.join(alphaPath, 'nested', 'dir')
+      await fs.mkdir(nestedDir, { recursive: true })
+
+      await expect(removeWorktree('alpha', { cwd: nestedDir })).rejects.toThrow(
         new UserError(`current working directory is inside worktree: ${alphaPath}`),
       )
     })

@@ -7,6 +7,9 @@ A repository-scoped CLI that creates, removes, and inspects Git worktrees, plus 
 ```bash
 # lint + typecheck + build (produces minimal output, do not use head/tail to filter)
 pnpm --silent lint && pnpm --silent build
+
+# tests + coverage gate
+pnpm test
 ```
 
 ## Agent skills

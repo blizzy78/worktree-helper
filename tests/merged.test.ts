@@ -77,6 +77,20 @@ describe('merge classification branch selection', () => {
       ] satisfies MergedBranchStatus[])
     })
   })
+
+  it('prefers the deeper fork-point base when the target branch was reset', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await commitFile(repoPath, 'base.txt', 'base\n', 'base')
+      const featurePath = await createWorktree('feature', { cwd: repoPath })
+      await commitFile(featurePath, 'feature.txt', 'feature\n', 'feature')
+      await git(['reset', '--hard', 'HEAD~1'], repoPath)
+      await commitFile(repoPath, 'feature.txt', 'feature\n', 'apply-feature')
+
+      const statuses = await getMergedBranchStatuses(['main'], featurePath)
+
+      expect(statuses).toEqual([{ branch: 'main', kind: 'exact', searchLimit: 50 }] satisfies MergedBranchStatus[])
+    })
+  })
 })
 
 describe('merge classification search limits', () => {

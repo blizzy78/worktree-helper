@@ -98,4 +98,28 @@ describe('repository configuration read and write', () => {
       await expect(getConfigValues('worktrees.dir', repoPath)).resolves.toEqual(['../trees'])
     })
   })
+
+  it('normalizes configuration keys that already carry the wth prefix', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await setConfigValue('wth.worktrees.dir', '../trees', repoPath)
+
+      await expect(getConfigValues('worktrees.dir', repoPath)).resolves.toEqual(['../trees'])
+    })
+  })
+
+  it('fails to unset a configuration property that is not set', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await expect(removeConfigValue('worktrees.dir', repoPath)).rejects.toThrow(
+        new UserError('configuration property is not set: wth.worktrees.dir'),
+      )
+    })
+  })
+
+  it('fails to unset a configuration property with an invalid git key', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await expect(removeConfigValue('invalid_key', repoPath)).rejects.toThrow(
+        new UserError('error: invalid key: wth.invalid_key'),
+      )
+    })
+  })
 })
