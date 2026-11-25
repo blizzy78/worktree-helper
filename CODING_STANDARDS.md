@@ -7,6 +7,7 @@
   - Unrelated, headlines and buttons should be written in Chicago Manual of Style headline capitalization.
 - Use `for (;;)` instead of `while (true)` for infinite loops.
 - Avoid stuttering in names. Example: name a field `Model.id`, not `Model.modelID`.
+- Construct objects using `satisfies` to ensure type safety, except where the type is already guaranteed.
 
 ### Organizing Code
 

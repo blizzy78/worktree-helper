@@ -1,6 +1,4 @@
-# Worktree Helper
-
-Shared language for a repository-scoped CLI that creates, removes, and inspects Git worktrees, plus checks whether one branch's work has landed in other local branches.
+# Glossary
 
 ## General
 

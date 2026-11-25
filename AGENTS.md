@@ -1,17 +1,13 @@
 # worktree-helper
 
+A repository-scoped CLI that creates, removes, and inspects Git worktrees, plus checks whether one branch's work has landed in other local branches.
+
 ## Commands
 
 ```bash
 # lint + typecheck + build (produces minimal output, do not use head/tail to filter)
 pnpm --silent lint && pnpm --silent build
 ```
-
-## Boundaries
-
-Always:
-- Put helper functions below the function using it, never above
-- Construct objects in TypeScript using `satisfies` to ensure type safety, except where the type is already guaranteed
 
 ## Agent skills
 
