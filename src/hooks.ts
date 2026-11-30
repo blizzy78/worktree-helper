@@ -1,5 +1,5 @@
 import fg from 'fast-glob'
-import { constants } from 'node:fs'
+import { constants, type Stats } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
@@ -9,6 +9,11 @@ import { getCurrentWorktreeRoot, runBashCommand } from './git.js'
 import type { CommandContext } from './types.js'
 
 const INTERNAL_COPY_EXCLUDES = ['.git', '.git/**']
+
+interface CopyState {
+  activeDirectories: Set<string>
+  fileCount: number
+}
 
 export async function runWorktreeCreatedHooks(targetPath: string, context: CommandContext = {}) {
   await runConfiguredCopy(targetPath, context)
@@ -66,22 +71,30 @@ async function runConfiguredCopy(targetRoot: string, context: CommandContext) {
     return
   }
 
-  const sourcePaths = await resolveCopySources(sourceRoot, includePatterns, excludePatterns)
-
-  if (sourcePaths.length === 0) {
-    return
-  }
-
   const stdout = context.stdout ?? process.stdout
   stdout.write('Copying files\n')
+
+  const sourcePaths = await resolveCopySources(sourceRoot, includePatterns, excludePatterns)
+  const copyState = {
+    activeDirectories: new Set<string>(),
+    fileCount: 0,
+  } satisfies CopyState
 
   for (const relativePath of sourcePaths) {
     const sourcePath = path.join(sourceRoot, relativePath)
     const targetPath = path.join(targetRoot, relativePath)
 
     await fs.mkdir(path.dirname(targetPath), { recursive: true })
-    await copySource(sourcePath, targetPath)
+    await copySource(sourcePath, targetPath, copyState)
   }
+
+  stdout.write(`${formatCopySummary(copyState.fileCount, targetRoot)}\n`)
+}
+
+function formatCopySummary(fileCount: number, targetRoot: string) {
+  const unit = fileCount === 1 ? 'file' : 'files'
+
+  return `Copied ${fileCount} ${unit} to ${targetRoot}`
 }
 
 async function resolveReplayDirectory(directory: string, cwd?: string) {
@@ -103,10 +116,10 @@ async function getExistingDirectoryStats(targetPath: string, directory: string) 
   }
 }
 
-async function copySource(sourcePath: string, targetPath: string, activeDirectoryCopies = new Set<string>()) {
+async function copySource(sourcePath: string, targetPath: string, copyState: CopyState) {
   await fs.cp(sourcePath, targetPath, {
     dereference: false,
-    filter: (source, target) => prepareCopyTarget(source, target, activeDirectoryCopies),
+    filter: (source, target) => filterCopyEntry(source, target, copyState),
     force: true,
     mode: constants.COPYFILE_FICLONE,
     preserveTimestamps: true,
@@ -115,9 +128,24 @@ async function copySource(sourcePath: string, targetPath: string, activeDirector
   })
 }
 
-async function prepareCopyTarget(sourcePath: string, targetPath: string, activeDirectoryCopies: Set<string>) {
+async function filterCopyEntry(sourcePath: string, targetPath: string, copyState: CopyState) {
   const [sourceStats, targetStats] = await Promise.all([fs.lstat(sourcePath), getExistingCopyStats(targetPath)])
+  const shouldCopy = await prepareCopyTarget(sourcePath, targetPath, sourceStats, targetStats, copyState)
 
+  if (shouldCopy && !sourceStats.isDirectory()) {
+    copyState.fileCount += 1
+  }
+
+  return shouldCopy
+}
+
+async function prepareCopyTarget(
+  sourcePath: string,
+  targetPath: string,
+  sourceStats: Stats,
+  targetStats: Stats | undefined,
+  copyState: CopyState,
+) {
   if (!targetStats || (!sourceStats.isSymbolicLink() && !targetStats.isSymbolicLink())) {
     return true
   }
@@ -134,7 +162,7 @@ async function prepareCopyTarget(sourcePath: string, targetPath: string, activeD
     : targetStats.isDirectory()
 
   if (sourceIsDirectory && targetIsDirectory) {
-    await mergeDirectoryTargets(sourcePath, targetPath, activeDirectoryCopies)
+    await mergeDirectoryTargets(sourcePath, targetPath, copyState)
     return false
   }
 
@@ -161,20 +189,20 @@ async function prepareCopyTarget(sourcePath: string, targetPath: string, activeD
   return true
 }
 
-async function mergeDirectoryTargets(sourcePath: string, targetPath: string, activeDirectoryCopies: Set<string>) {
+async function mergeDirectoryTargets(sourcePath: string, targetPath: string, copyState: CopyState) {
   const [resolvedSource, resolvedTarget] = await Promise.all([fs.realpath(sourcePath), fs.realpath(targetPath)])
   const directoryPair = JSON.stringify([resolvedSource, resolvedTarget])
 
-  if (activeDirectoryCopies.has(directoryPair)) {
+  if (copyState.activeDirectories.has(directoryPair)) {
     throw new UserError(`cannot merge cyclic directory symlinks: ${sourcePath} -> ${targetPath}`)
   }
 
-  activeDirectoryCopies.add(directoryPair)
+  copyState.activeDirectories.add(directoryPair)
 
   try {
-    await copySource(resolvedSource, resolvedTarget, activeDirectoryCopies)
+    await copySource(resolvedSource, resolvedTarget, copyState)
   } finally {
-    activeDirectoryCopies.delete(directoryPair)
+    copyState.activeDirectories.delete(directoryPair)
   }
 }
 

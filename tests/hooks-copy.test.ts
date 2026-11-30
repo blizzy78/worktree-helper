@@ -181,6 +181,107 @@ describe.each(['top-level', 'nested'] as const)('copy hook %s directory merging'
       })
     },
   )
+
+  it.each(DIRECTORY_MERGE_CASES)(
+    'counts only copied entries when merging a %s source into a %s target',
+    async (sourceKind, targetKind) => {
+      await withTempRepo(async (repo) => {
+        const { capture, targetRoot } = await setupDirectoryMergeFixture({
+          location,
+          repo,
+          sourceKind,
+          targetKind,
+        })
+
+        await replayCopyHook(targetRoot, capture.context)
+
+        expect(capture.stdout).toBe(`Copying files\nCopied 2 files to ${targetRoot}\n`)
+      })
+    },
+  )
+})
+
+describe('copy files hook symlink completion summary counts', () => {
+  it('counts a copied file symlink in the completion summary', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetRoot = path.join(rootPath, 'target')
+      await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
+      await fs.symlink('notes.local', path.join(repoPath, 'notes-link'))
+      await fs.mkdir(targetRoot, { recursive: true })
+      await addConfigValue('copy.include', 'notes-link', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayCopyHook(targetRoot, capture.context)
+
+      expect(capture.stdout).toBe(`Copying files\nCopied 1 file to ${targetRoot}\n`)
+    })
+  })
+
+  it('counts a copied dangling symlink in the completion summary', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetRoot = path.join(rootPath, 'target')
+      await fs.symlink('missing-target', path.join(repoPath, 'dangling-link'))
+      await fs.mkdir(targetRoot, { recursive: true })
+      await addConfigValue('copy.include', 'dangling-link', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayCopyHook(targetRoot, capture.context)
+
+      expect(capture.stdout).toBe(`Copying files\nCopied 1 file to ${targetRoot}\n`)
+    })
+  })
+
+  it('counts a verbatim-copied directory symlink without counting files behind its referent', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const targetRoot = path.join(rootPath, 'target')
+      const sourceDataDir = path.join(repoPath, 'source-data')
+      await writeTextFile(path.join(sourceDataDir, 'a.txt'), 'a\n')
+      await writeTextFile(path.join(sourceDataDir, 'b.txt'), 'b\n')
+      await fs.symlink(sourceDataDir, path.join(repoPath, 'linked-dir'))
+      await fs.mkdir(targetRoot, { recursive: true })
+      await addConfigValue('copy.include', 'linked-dir', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayCopyHook(targetRoot, capture.context)
+
+      expect(capture.stdout).toBe(`Copying files\nCopied 1 file to ${targetRoot}\n`)
+    })
+  })
+
+  it.each(FILE_REPLACEMENT_CASES)(
+    'counts overwritten %s source onto %s target entries in the completion summary',
+    async (sourceKind, targetKind) => {
+      await withTempRepo(async (repo) => {
+        const { capture, targetRoot } = await setupFileReplacementFixture({
+          location: 'top-level',
+          repo,
+          sourceKind,
+          targetKind,
+        })
+
+        await replayCopyHook(targetRoot, capture.context)
+
+        expect(capture.stdout).toBe(`Copying files\nCopied 2 files to ${targetRoot}\n`)
+      })
+    },
+  )
+
+  it('counts regular files and symlinks inside a merged directory symlink without counting the traversed symlink', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const sourceDataDir = path.join(repoPath, 'source-data')
+      const targetRoot = path.join(rootPath, 'target')
+      await writeTextFile(path.join(sourceDataDir, 'note.txt'), 'note\n')
+      await fs.symlink('note.txt', path.join(sourceDataDir, 'note-link'))
+      await fs.symlink(sourceDataDir, path.join(repoPath, 'tree'))
+      await writeTextFile(path.join(targetRoot, 'tree', 'kept.txt'), 'kept\n')
+      await addConfigValue('copy.include', 'tree', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayCopyHook(targetRoot, capture.context)
+
+      expect(capture.stdout).toBe(`Copying files\nCopied 2 files to ${targetRoot}\n`)
+    })
+  })
 })
 
 async function setupFileReplacementFixture({ location, repo, sourceKind, targetKind }: FileReplacementFixtureOptions) {

@@ -164,6 +164,66 @@ describe('worktree creation post-create hooks', () => {
   })
 })
 
+describe('worktree creation copy files hook output', () => {
+  it('writes copy progress and completion summary before post-create hook output', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await writeTextFile(path.join(repoPath, 'settings.local'), 'local-settings\n')
+      await addConfigValue('copy.include', 'settings.local', repoPath)
+      await addConfigValue('hook.post-create', 'echo hook-done', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await createWorktree('alpha', capture.context)
+
+      const worktreePath = path.join(rootPath, 'alpha')
+      expect(capture.stdout).toBe(
+        `Copying files\nCopied 1 file to ${worktreePath}\nRunning post-create hooks\nhook-done\n`,
+      )
+    })
+  })
+
+  it('writes copy progress and completion summary when copy.include matches nothing', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await addConfigValue('copy.include', 'missing.local', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await createWorktree('alpha', capture.context)
+
+      const worktreePath = path.join(rootPath, 'alpha')
+      expect(capture.stdout).toBe(`Copying files\nCopied 0 files to ${worktreePath}\n`)
+    })
+  })
+
+  it('stays silent when only copy.exclude is configured', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await writeTextFile(path.join(repoPath, 'settings.local'), 'local-settings\n')
+      await addConfigValue('copy.exclude', '*.local', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await createWorktree('alpha', capture.context)
+
+      expect(capture.stdout).toBe('')
+    })
+  })
+
+  it('uses the logical worktree path in the copy completion summary when worktrees.dir traverses a symlink', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const realTreesDir = path.join(rootPath, 'real-trees')
+      const linkedTreesDir = path.join(rootPath, 'linked-trees')
+      await fs.mkdir(realTreesDir, { recursive: true })
+      await fs.symlink(realTreesDir, linkedTreesDir)
+      await writeTextFile(path.join(repoPath, 'settings.local'), 'local-settings\n')
+      await setConfigValue('worktrees.dir', linkedTreesDir, repoPath)
+      await addConfigValue('copy.include', 'settings.local', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await createWorktree('alpha', capture.context)
+
+      const expectedLogicalPath = path.join(linkedTreesDir, 'alpha')
+      expect(capture.stdout).toBe(`Copying files\nCopied 1 file to ${expectedLogicalPath}\n`)
+    })
+  })
+})
+
 describe('worktree creation post-create hook output and failures', () => {
   it('fails when a post-create hook command exits non-zero', async () => {
     await withTempRepo(async ({ repoPath }) => {

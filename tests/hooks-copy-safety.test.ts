@@ -150,6 +150,38 @@ describe('copy hook symlink referent and cycle safety', () => {
       await expect(readTextFile(path.join(targetRoot, 'tree', 'target.txt'))).resolves.toBe('target\n')
     })
   }, 2000)
+
+  it('omits the completion summary when copying fails on a type conflict partway through', async () => {
+    await withTempRepo(async (repo) => {
+      await writeTextFile(path.join(repo.repoPath, 'a-before.txt'), 'before\n')
+      await addConfigValue('copy.include', 'a-before.txt', repo.repoPath)
+      const { capture, targetRoot } = await setupConflictFixture(repo, 'file', 'directory symlink')
+
+      await expect(replayCopyHook(targetRoot, capture.context)).rejects.toThrow(UserError)
+
+      expect(capture.stdout).toBe('Copying files\n')
+    })
+  })
+
+  it('omits the completion summary when copying fails on a source symlink referent overwrite', async () => {
+    await withTempRepo(async (repo) => {
+      const { capture, targetRoot } = await setupSymlinkReferentOverwriteFixture(repo, 'direct')
+
+      await expect(replayCopyHook(targetRoot, capture.context)).rejects.toThrow(UserError)
+
+      expect(capture.stdout).toBe('Copying files\n')
+    })
+  })
+
+  it('omits the completion summary when copying fails on a cyclic directory merge', async () => {
+    await withTempRepo(async (repo) => {
+      const { capture, targetRoot } = await setupCyclicDirectoryFixture(repo)
+
+      await expect(replayCopyHook(targetRoot, capture.context)).rejects.toThrow(UserError)
+
+      expect(capture.stdout).toBe('Copying files\n')
+    })
+  }, 2000)
 })
 
 async function setupConflictFixture(repo: TempRepo, sourceKind: ConflictEntryKind, targetKind: ConflictEntryKind) {

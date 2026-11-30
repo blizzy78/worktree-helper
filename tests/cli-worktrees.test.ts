@@ -2,6 +2,7 @@ import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
+import { addConfigValue } from '../src/config.js'
 import { createWorktree } from '../src/worktrees.js'
 import { branchExists, commitFile, git, invokeCLI, pathExists, withTempRepo, writeTextFile } from './helpers.js'
 
@@ -64,6 +65,35 @@ describe('CLI new command wiring', () => {
       const expectedPath = path.join(repoPath, '   ')
 
       const result = await invokeCLI(['new', '--dir', '   ', 'topic'], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toBe(`Created worktree for branch topic in ${expectedPath}\n`)
+    })
+  })
+
+  it('prints copy files hook summary before post-create hooks and created worktree output on new', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
+      await addConfigValue('copy.include', 'notes.local', repoPath)
+      await addConfigValue('hook.post-create', 'echo post-create-done', repoPath)
+      const expectedPath = path.join(rootPath, 'topic')
+
+      const result = await invokeCLI(['new', 'topic'], repoPath)
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toBe(
+        `Copying files\nCopied 1 file to ${expectedPath}\nRunning post-create hooks\npost-create-done\nCreated worktree for branch topic in ${expectedPath}\n`,
+      )
+    })
+  })
+
+  it('omits copy files hook output on new when only copy.exclude is configured', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
+      await addConfigValue('copy.exclude', '*.local', repoPath)
+      const expectedPath = path.join(rootPath, 'topic')
+
+      const result = await invokeCLI(['new', 'topic'], repoPath)
 
       expect(result.exitCode).toBe(0)
       expect(result.stdout).toBe(`Created worktree for branch topic in ${expectedPath}\n`)
