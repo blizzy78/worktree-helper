@@ -35,6 +35,15 @@ describe('CLI run-hook command wiring', () => {
     })
   })
 
+  it('rejects run-hook copy targeting the current worktree root', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const result = await invokeCLI(['run-hook', 'copy', '.'], repoPath)
+
+      expect(result.exitCode).toBe(1)
+      expect(result.stderr).toContain('cannot overlap')
+    })
+  })
+
   it('writes post-create hook status to stdout through run-hook post-create', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       const targetDir = path.join(rootPath, 'target')

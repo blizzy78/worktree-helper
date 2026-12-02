@@ -134,7 +134,7 @@ function configureWorktreeCommands(program: Command, context: ResolvedCommandCon
     .argument('<directory>', 'directory to copy files into', parseNonEmptyValue)
     .addHelpText(
       'after',
-      '\nFiles replace files, preserving source symlinks. Existing directories merge, following directory symlinks on either side.\nCyclic directory merges and overwrites of a source symlink target fail.',
+      '\nExisting target entries at matched paths are deleted before copying, preserving symlinks literally.\nCopy exclude patterns apply recursively inside matched directories, and overlapping source and target roots fail.',
     )
     .action(async (directory: string) => {
       await replayCopyHook(directory, context)

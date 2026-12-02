@@ -14,7 +14,7 @@ const CONFIG_PROPERTIES = [
   {
     key: 'copy.exclude',
     multiValued: true,
-    purpose: 'Glob patterns for files or directories to exclude from copy candidates during new and run-hook copy.',
+    purpose: 'Glob patterns for files or directories to exclude recursively during new and run-hook copy.',
   },
   {
     key: 'copy.include',

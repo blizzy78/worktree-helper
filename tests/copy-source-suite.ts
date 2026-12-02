@@ -30,19 +30,7 @@ export function describeCopySourceTests(suiteName: string, runCopy: (repo: TempR
       })
     })
 
-    it('excludes paths from glob matches', async () => {
-      await withTempRepo(async (repo) => {
-        await writeTextFile(path.join(repo.repoPath, 'temp', 'public.txt'), 'public\n')
-        await writeTextFile(path.join(repo.repoPath, 'temp', 'private.txt'), 'private\n')
-        await addConfigValue('copy.include', 'temp/*', repo.repoPath)
-        await addConfigValue('copy.exclude', 'temp/private.txt', repo.repoPath)
-
-        const targetRoot = await runCopy(repo)
-
-        await expect(pathExists(path.join(targetRoot, 'temp', 'public.txt'))).resolves.toBe(true)
-        await expect(pathExists(path.join(targetRoot, 'temp', 'private.txt'))).resolves.toBe(false)
-      })
-    })
+    describeCopyExclusionTests(runCopy)
 
     it('preserves file symlinks', async () => {
       await withTempRepo(async (repo) => {
@@ -70,6 +58,64 @@ export function describeCopySourceTests(suiteName: string, runCopy: (repo: TempR
         expect((await fs.lstat(linkPath)).isSymbolicLink()).toBe(true)
         await expect(fs.readlink(linkPath)).resolves.toBe('cache')
       })
+    })
+  })
+}
+
+function describeCopyExclusionTests(runCopy: (repo: TempRepo) => Promise<string>) {
+  it('excludes paths from glob matches', async () => {
+    await withTempRepo(async (repo) => {
+      await writeTextFile(path.join(repo.repoPath, 'temp', 'public.txt'), 'public\n')
+      await writeTextFile(path.join(repo.repoPath, 'temp', 'private.txt'), 'private\n')
+      await addConfigValue('copy.include', 'temp/*', repo.repoPath)
+      await addConfigValue('copy.exclude', 'temp/private.txt', repo.repoPath)
+
+      const targetRoot = await runCopy(repo)
+
+      await expect(pathExists(path.join(targetRoot, 'temp', 'public.txt'))).resolves.toBe(true)
+      await expect(pathExists(path.join(targetRoot, 'temp', 'private.txt'))).resolves.toBe(false)
+    })
+  })
+
+  it('excludes matching files inside a matched directory', async () => {
+    await withTempRepo(async (repo) => {
+      await writeTextFile(path.join(repo.repoPath, 'temp', 'public.txt'), 'public\n')
+      await writeTextFile(path.join(repo.repoPath, 'temp', 'private.txt'), 'private\n')
+      await addConfigValue('copy.include', 'temp', repo.repoPath)
+      await addConfigValue('copy.exclude', 'temp/private.txt', repo.repoPath)
+
+      const targetRoot = await runCopy(repo)
+
+      await expect(readTextFile(path.join(targetRoot, 'temp', 'public.txt'))).resolves.toBe('public\n')
+      await expect(pathExists(path.join(targetRoot, 'temp', 'private.txt'))).resolves.toBe(false)
+    })
+  })
+
+  it('excludes nested directories matching recursive exclude globs inside a matched directory', async () => {
+    await withTempRepo(async (repo) => {
+      await writeTextFile(path.join(repo.repoPath, 'temp', 'app', 'index.js'), 'app\n')
+      await writeTextFile(path.join(repo.repoPath, 'temp', 'app', 'node_modules', 'pkg', 'index.js'), 'pkg\n')
+      await addConfigValue('copy.include', 'temp', repo.repoPath)
+      await addConfigValue('copy.exclude', '**/node_modules', repo.repoPath)
+
+      const targetRoot = await runCopy(repo)
+
+      await expect(readTextFile(path.join(targetRoot, 'temp', 'app', 'index.js'))).resolves.toBe('app\n')
+      await expect(pathExists(path.join(targetRoot, 'temp', 'app', 'node_modules'))).resolves.toBe(false)
+    })
+  })
+
+  it('excludes directories matching a trailing-slash exclude pattern inside a matched directory', async () => {
+    await withTempRepo(async (repo) => {
+      await writeTextFile(path.join(repo.repoPath, 'temp', 'public.txt'), 'public\n')
+      await writeTextFile(path.join(repo.repoPath, 'temp', 'secret', 'token.txt'), 'token\n')
+      await addConfigValue('copy.include', 'temp', repo.repoPath)
+      await addConfigValue('copy.exclude', 'temp/secret/', repo.repoPath)
+
+      const targetRoot = await runCopy(repo)
+
+      await expect(readTextFile(path.join(targetRoot, 'temp', 'public.txt'))).resolves.toBe('public\n')
+      await expect(pathExists(path.join(targetRoot, 'temp', 'secret'))).resolves.toBe(false)
     })
   })
 }

@@ -1,18 +1,41 @@
 import fg from 'fast-glob'
-import { constants, type Stats } from 'node:fs'
+import { constants } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import picomatch from 'picomatch'
 
 import { getCopyExcludePatterns, getCopyIncludePatterns, getPostCreateHooks } from './config.js'
 import { UserError } from './errors.js'
 import { getCurrentWorktreeRoot, runBashCommand } from './git.js'
+import { ensureDisjointRoots } from './paths.js'
 import type { CommandContext } from './types.js'
 
 const INTERNAL_COPY_EXCLUDES = ['.git', '.git/**']
 
+type ExcludeMatcher = (relativePath: string, isDirectory: boolean) => boolean
+
 interface CopyState {
-  activeDirectories: Set<string>
   fileCount: number
+  isExcluded: ExcludeMatcher
+  sourceRoot: string
+}
+
+interface RealDirectoryParentSegment {
+  linkTarget: null
+  relativePath: string
+}
+
+interface SymlinkParentSegment {
+  linkTarget: string
+  relativePath: string
+}
+
+type SourceParentSegment = RealDirectoryParentSegment | SymlinkParentSegment
+
+interface CopyPlanEntry {
+  hasSymlinkParent: boolean
+  parentSegments: SourceParentSegment[]
+  relativePath: string
 }
 
 export async function runWorktreeCreatedHooks(targetPath: string, context: CommandContext = {}) {
@@ -67,6 +90,8 @@ async function runConfiguredCopy(targetRoot: string, context: CommandContext) {
     getCopyExcludePatterns(context.cwd),
   ])
 
+  await ensureDisjointRoots(sourceRoot, targetRoot)
+
   if (includePatterns.length === 0) {
     return
   }
@@ -74,21 +99,166 @@ async function runConfiguredCopy(targetRoot: string, context: CommandContext) {
   const stdout = context.stdout ?? process.stdout
   stdout.write('Copying files\n')
 
-  const sourcePaths = await resolveCopySources(sourceRoot, includePatterns, excludePatterns)
+  const effectiveExcludes = [...INTERNAL_COPY_EXCLUDES, ...excludePatterns]
+  const sourcePaths = await resolveCopySources(sourceRoot, includePatterns, effectiveExcludes)
+  const copyPlan = await buildCopyPlan(sourceRoot, sourcePaths)
   const copyState = {
-    activeDirectories: new Set<string>(),
     fileCount: 0,
+    isExcluded: createExcludeMatcher(effectiveExcludes),
+    sourceRoot,
   } satisfies CopyState
 
-  for (const relativePath of sourcePaths) {
-    const sourcePath = path.join(sourceRoot, relativePath)
-    const targetPath = path.join(targetRoot, relativePath)
-
-    await fs.mkdir(path.dirname(targetPath), { recursive: true })
-    await copySource(sourcePath, targetPath, copyState)
+  for (const entry of copyPlan) {
+    await copyPlannedEntry(targetRoot, entry, copyState)
   }
 
   stdout.write(`${formatCopySummary(copyState.fileCount, targetRoot)}\n`)
+}
+
+async function copyPlannedEntry(targetRoot: string, entry: CopyPlanEntry, copyState: CopyState) {
+  const sourcePath = path.join(copyState.sourceRoot, entry.relativePath)
+  const targetPath = path.join(targetRoot, entry.relativePath)
+
+  if (entry.hasSymlinkParent) {
+    await prepareSymlinkParents(targetRoot, entry)
+  }
+
+  await fs.rm(targetPath, { force: true, recursive: true })
+
+  if (!entry.hasSymlinkParent) {
+    await fs.mkdir(path.dirname(targetPath), { recursive: true })
+  }
+
+  await copySource(sourcePath, targetPath, copyState)
+}
+
+async function buildCopyPlan(sourceRoot: string, sourcePaths: string[]) {
+  const sortedPaths = sourcePaths.sort(comparePathDepth)
+  const inspectedEntries = await Promise.all(
+    sortedPaths.map((relativePath) => inspectCopyPlanEntry(sourceRoot, relativePath)),
+  )
+  const prunedEntries = pruneCoveredEntries(inspectedEntries)
+  const directEntries: CopyPlanEntry[] = []
+  const symlinkParentEntries: CopyPlanEntry[] = []
+
+  for (const entry of prunedEntries) {
+    if (entry.hasSymlinkParent) {
+      symlinkParentEntries.push(entry)
+    } else {
+      directEntries.push(entry)
+    }
+  }
+
+  return [...directEntries, ...symlinkParentEntries]
+}
+
+async function inspectCopyPlanEntry(sourceRoot: string, relativePath: string): Promise<CopyPlanEntry> {
+  const segments = relativePath.split('/')
+  const parentSegments: SourceParentSegment[] = []
+  let hasSymlinkParent = false
+
+  for (let index = 0; index < segments.length - 1; index += 1) {
+    const segmentRelativePath = segments.slice(0, index + 1).join('/')
+    const sourceSegmentPath = path.join(sourceRoot, segmentRelativePath)
+    const stats = await fs.lstat(sourceSegmentPath)
+
+    if (stats.isSymbolicLink()) {
+      hasSymlinkParent = true
+      parentSegments.push({
+        linkTarget: await fs.readlink(sourceSegmentPath),
+        relativePath: segmentRelativePath,
+      })
+      continue
+    }
+
+    parentSegments.push({
+      linkTarget: null,
+      relativePath: segmentRelativePath,
+    })
+  }
+
+  return {
+    hasSymlinkParent,
+    parentSegments,
+    relativePath,
+  }
+}
+
+function pruneCoveredEntries(entries: CopyPlanEntry[]) {
+  const keptEntries: CopyPlanEntry[] = []
+
+  for (const candidate of entries) {
+    if (keptEntries.some((existing) => isCoveredByAncestor(candidate, existing.relativePath))) {
+      continue
+    }
+
+    keptEntries.push(candidate)
+  }
+
+  return keptEntries
+}
+
+function isCoveredByAncestor(candidate: CopyPlanEntry, ancestorPath: string) {
+  if (candidate.relativePath === ancestorPath) {
+    return true
+  }
+
+  const ancestorIndex = candidate.parentSegments.findIndex((segment) => segment.relativePath === ancestorPath)
+
+  if (ancestorIndex === -1) {
+    return false
+  }
+
+  return candidate.parentSegments.slice(ancestorIndex).every((segment) => segment.linkTarget === null)
+}
+
+async function prepareSymlinkParents(targetRoot: string, entry: CopyPlanEntry) {
+  for (const segment of entry.parentSegments) {
+    const targetSegmentPath = path.join(targetRoot, segment.relativePath)
+
+    if (segment.linkTarget === null) {
+      await fs.mkdir(targetSegmentPath, { recursive: true })
+      continue
+    }
+
+    await fs.rm(targetSegmentPath, { force: true, recursive: true })
+    await fs.symlink(segment.linkTarget, targetSegmentPath)
+    await ensureResolvedTargetDirectory(targetSegmentPath, segment, entry.relativePath)
+  }
+}
+
+async function ensureResolvedTargetDirectory(
+  targetSegmentPath: string,
+  segment: SymlinkParentSegment,
+  entryRelativePath: string,
+) {
+  const isDirectory = await resolvesToExistingDirectory(targetSegmentPath)
+
+  if (!isDirectory) {
+    throw new UserError(
+      `cannot copy ${entryRelativePath}: symlink ${segment.relativePath} points to ${segment.linkTarget}, which does not exist as a directory in the target`,
+    )
+  }
+}
+
+async function resolvesToExistingDirectory(targetPath: string) {
+  try {
+    return (await fs.stat(targetPath)).isDirectory()
+  } catch (error) {
+    if (isTargetResolutionError(error)) {
+      return false
+    }
+
+    throw error
+  }
+}
+
+function isTargetResolutionError(error: unknown) {
+  return (
+    error instanceof Error &&
+    'code' in error &&
+    (error.code === 'ENOENT' || error.code === 'ENOTDIR' || error.code === 'ELOOP')
+  )
 }
 
 function formatCopySummary(fileCount: number, targetRoot: string) {
@@ -119,7 +289,7 @@ async function getExistingDirectoryStats(targetPath: string, directory: string) 
 async function copySource(sourcePath: string, targetPath: string, copyState: CopyState) {
   await fs.cp(sourcePath, targetPath, {
     dereference: false,
-    filter: (source, target) => filterCopyEntry(source, target, copyState),
+    filter: (source) => includeAndCountCopyEntry(source, copyState),
     force: true,
     mode: constants.COPYFILE_FICLONE,
     preserveTimestamps: true,
@@ -128,99 +298,37 @@ async function copySource(sourcePath: string, targetPath: string, copyState: Cop
   })
 }
 
-async function filterCopyEntry(sourcePath: string, targetPath: string, copyState: CopyState) {
-  const [sourceStats, targetStats] = await Promise.all([fs.lstat(sourcePath), getExistingCopyStats(targetPath)])
-  const shouldCopy = await prepareCopyTarget(sourcePath, targetPath, sourceStats, targetStats, copyState)
+async function includeAndCountCopyEntry(sourcePath: string, copyState: CopyState) {
+  const sourceStats = await fs.lstat(sourcePath)
+  const relativePath = toPOSIXRelativePath(copyState.sourceRoot, sourcePath)
 
-  if (shouldCopy && !sourceStats.isDirectory()) {
-    copyState.fileCount += 1
-  }
-
-  return shouldCopy
-}
-
-async function prepareCopyTarget(
-  sourcePath: string,
-  targetPath: string,
-  sourceStats: Stats,
-  targetStats: Stats | undefined,
-  copyState: CopyState,
-) {
-  if (!targetStats || (!sourceStats.isSymbolicLink() && !targetStats.isSymbolicLink())) {
-    return true
-  }
-
-  // Let fs.cp reject identical entries before removing anything.
-  if (sourceStats.dev === targetStats.dev && sourceStats.ino === targetStats.ino) {
-    return true
-  }
-
-  const sourceTargetStats = sourceStats.isSymbolicLink() ? await getExistingCopyStats(sourcePath, true) : sourceStats
-  const sourceIsDirectory = sourceTargetStats?.isDirectory() === true
-  const targetIsDirectory = targetStats.isSymbolicLink()
-    ? (await getExistingCopyStats(targetPath, true))?.isDirectory() === true
-    : targetStats.isDirectory()
-
-  if (sourceIsDirectory && targetIsDirectory) {
-    await mergeDirectoryTargets(sourcePath, targetPath, copyState)
+  if (copyState.isExcluded(relativePath, sourceStats.isDirectory())) {
     return false
   }
 
-  if (sourceIsDirectory !== targetIsDirectory) {
-    throw new UserError(
-      `cannot overwrite ${targetIsDirectory ? 'directory' : 'non-directory'} ${targetPath} with ${sourceIsDirectory ? 'directory' : 'non-directory'} ${sourcePath}`,
-    )
+  if (!sourceStats.isDirectory()) {
+    copyState.fileCount += 1
   }
-
-  if (!sourceStats.isSymbolicLink()) {
-    return true
-  }
-
-  if (sourceTargetStats && !targetStats.isSymbolicLink()) {
-    const [resolvedSource, resolvedTarget] = await Promise.all([fs.realpath(sourcePath), fs.realpath(targetPath)])
-
-    if (resolvedSource === resolvedTarget) {
-      throw new UserError(`cannot overwrite source symlink target: ${sourcePath} -> ${targetPath}`)
-    }
-  }
-
-  await fs.unlink(targetPath)
 
   return true
 }
 
-async function mergeDirectoryTargets(sourcePath: string, targetPath: string, copyState: CopyState) {
-  const [resolvedSource, resolvedTarget] = await Promise.all([fs.realpath(sourcePath), fs.realpath(targetPath)])
-  const directoryPair = JSON.stringify([resolvedSource, resolvedTarget])
+function createExcludeMatcher(excludePatterns: string[]): ExcludeMatcher {
+  const match = picomatch(excludePatterns, {
+    dot: true,
+    nobrace: true,
+    nocase: false,
+    noext: true,
+  })
 
-  if (copyState.activeDirectories.has(directoryPair)) {
-    throw new UserError(`cannot merge cyclic directory symlinks: ${sourcePath} -> ${targetPath}`)
-  }
-
-  copyState.activeDirectories.add(directoryPair)
-
-  try {
-    await copySource(resolvedSource, resolvedTarget, copyState)
-  } finally {
-    copyState.activeDirectories.delete(directoryPair)
-  }
+  return (relativePath, isDirectory) => match(relativePath) || (isDirectory && match(`${relativePath}/`))
 }
 
-async function getExistingCopyStats(filePath: string, followSymlinks = false) {
-  try {
-    return await (followSymlinks ? fs.stat(filePath) : fs.lstat(filePath))
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return undefined
-    }
-
-    throw error
-  }
+function toPOSIXRelativePath(rootPath: string, entryPath: string) {
+  return path.relative(rootPath, entryPath).replaceAll('\\', '/')
 }
 
-async function resolveCopySources(sourceRoot: string, includePatterns: string[], excludePatterns: string[]) {
-  const effectiveExcludes = [...INTERNAL_COPY_EXCLUDES, ...excludePatterns]
-
+async function resolveCopySources(sourceRoot: string, includePatterns: string[], effectiveExcludes: string[]) {
   const matches = await fg(includePatterns, {
     braceExpansion: false,
     caseSensitiveMatch: true,
@@ -234,13 +342,11 @@ async function resolveCopySources(sourceRoot: string, includePatterns: string[],
     unique: true,
   })
 
-  const normalizedMatches = matches.flatMap((match) => {
+  return matches.flatMap((match) => {
     const normalizedMatch = normalizeRelativePath(match)
 
     return normalizedMatch === null ? [] : [normalizedMatch]
   })
-
-  return pruneNestedPaths(normalizedMatches)
 }
 
 function normalizeRelativePath(value: string) {
@@ -251,21 +357,6 @@ function normalizeRelativePath(value: string) {
   }
 
   return normalizedValue
-}
-
-function pruneNestedPaths(paths: string[]) {
-  const sortedPaths = paths.sort(comparePathDepth)
-  const keptPaths: string[] = []
-
-  for (const candidatePath of sortedPaths) {
-    if (keptPaths.some((existingPath) => isSameOrNestedRelativePath(candidatePath, existingPath))) {
-      continue
-    }
-
-    keptPaths.push(candidatePath)
-  }
-
-  return keptPaths
 }
 
 function comparePathDepth(left: string, right: string) {
@@ -280,8 +371,4 @@ function comparePathDepth(left: string, right: string) {
 
 function getRelativePathDepth(value: string) {
   return value.split('/').length
-}
-
-function isSameOrNestedRelativePath(candidate: string, root: string) {
-  return candidate === root || candidate.startsWith(`${root}/`)
 }

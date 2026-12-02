@@ -123,10 +123,10 @@ describe('worktree creation explicit directory behavior', () => {
     })
   })
 
-  it('accepts and resolves a whitespace-only explicit directory', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      const createdPath = await createWorktree('alpha', { cwd: repoPath, dir: '   ' })
-      const expectedPath = path.join(repoPath, '   ')
+  it('accepts and resolves a whitespace explicit directory name', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const createdPath = await createWorktree('alpha', { cwd: repoPath, dir: '../   ' })
+      const expectedPath = path.join(rootPath, '   ')
 
       expect(createdPath).toBe(expectedPath)
       await expect(pathExists(expectedPath)).resolves.toBe(true)
@@ -211,7 +211,9 @@ describe('worktree creation target non-existence guard', () => {
   ] as const
 
   const existingTargetCases = destinationModes.flatMap(([modeLabel, resolveDestination]) =>
-    existingEntryCases.map(([entryLabel, createEntry]) => [modeLabel, entryLabel, resolveDestination, createEntry] as const),
+    existingEntryCases.map(
+      ([entryLabel, createEntry]) => [modeLabel, entryLabel, resolveDestination, createEntry] as const,
+    ),
   )
 
   it.each(existingTargetCases)(
@@ -240,6 +242,64 @@ describe('worktree creation target non-existence guard', () => {
       })
     },
   )
+})
+
+describe('worktree creation root overlap validation', () => {
+  it.each([
+    ['current worktree root', '.'],
+    ['nested directory inside current worktree', 'nested/alpha'],
+    ['dot-prefixed directory inside current worktree', '..cache'],
+    ['ancestor directory containing current worktree', '..'],
+  ])('rejects explicit dir targeting %s', async (_label, dir) => {
+    await withTempRepo(async ({ repoPath }) => {
+      await expect(createWorktree('alpha', { cwd: repoPath, dir })).rejects.toThrow('cannot overlap')
+    })
+  })
+
+  it('rejects explicit dir resolving inside the current worktree through a symlink', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const repoLink = path.join(rootPath, 'repo-link')
+      await fs.symlink(repoPath, repoLink)
+
+      await expect(
+        createWorktree('alpha', { cwd: repoPath, dir: path.join(repoLink, 'nested', 'alpha') }),
+      ).rejects.toThrow('cannot overlap')
+    })
+  })
+
+  it('rejects configured worktrees.dir resolving inside the current worktree', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await setConfigValue('worktrees.dir', 'trees', repoPath)
+
+      await expect(createWorktree('alpha', { cwd: repoPath })).rejects.toThrow('cannot overlap')
+    })
+  })
+
+  it('rejects configured worktrees.dir resolving into the current worktree through a symlink', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const repoLink = path.join(rootPath, 'repo-link')
+      await fs.symlink(repoPath, repoLink)
+      await setConfigValue('worktrees.dir', repoLink, repoPath)
+
+      await expect(createWorktree('alpha', { cwd: repoPath })).rejects.toThrow('cannot overlap')
+    })
+  })
+
+  it('does not create the branch when rejecting an overlapping worktree directory', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await expect(createWorktree('alpha', { cwd: repoPath, dir: 'nested/alpha' })).rejects.toThrow(UserError)
+
+      await expect(branchExists('alpha', repoPath)).resolves.toBe(false)
+    })
+  })
+
+  it('does not create the target directory when rejecting an overlapping worktree directory', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      await expect(createWorktree('alpha', { cwd: repoPath, dir: 'nested/alpha' })).rejects.toThrow(UserError)
+
+      await expect(pathExists(path.join(repoPath, 'nested'))).resolves.toBe(false)
+    })
+  })
 })
 
 async function createExistingFile(targetPath: string) {

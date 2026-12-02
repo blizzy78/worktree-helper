@@ -13,6 +13,7 @@ import {
   runGit,
 } from './git.js'
 import { runWorktreeCreatedHooks } from './hooks.js'
+import { ensureDisjointRoots, isSameOrNestedPath } from './paths.js'
 import type { CommandContext, WorktreeInfo } from './types.js'
 
 interface CreateWorktreeOptions extends CommandContext {
@@ -41,8 +42,10 @@ export async function createWorktree(branch: string, options: CreateWorktreeOpti
     await ensureRevisionExists(from, cwd)
   }
 
-  const targetPath = await resolveWorktreePath(branch, dir, cwd)
+  const rootPath = await getCurrentWorktreeRoot(cwd)
+  const targetPath = await resolveWorktreePath(rootPath, branch, dir, cwd)
 
+  await ensureDisjointRoots(rootPath, targetPath)
   await ensureTargetPathDoesNotExist(targetPath)
   await fs.mkdir(path.dirname(targetPath), { recursive: true })
 
@@ -138,13 +141,12 @@ async function ensureBranchDoesNotExist(branch: string, cwd?: string) {
   }
 }
 
-async function resolveWorktreePath(branch: string, dir?: string, cwd?: string) {
+async function resolveWorktreePath(rootPath: string, branch: string, dir?: string, cwd?: string) {
   if (dir !== undefined) {
-    const rootPath = await getCurrentWorktreeRoot(cwd)
     return path.resolve(rootPath, dir)
   }
 
-  const [rootPath, configuredDirectory] = await Promise.all([getCurrentWorktreeRoot(cwd), getWorktreesDirectory(cwd)])
+  const configuredDirectory = await getWorktreesDirectory(cwd)
 
   return path.resolve(rootPath, configuredDirectory, branch)
 }
@@ -165,11 +167,6 @@ async function ensureTargetPathDoesNotExist(targetPath: string) {
 
 function isENOENTError(error: unknown) {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
-}
-
-function isSameOrNestedPath(candidate: string, root: string) {
-  const relativePath = path.relative(root, candidate)
-  return relativePath === '' || (!relativePath.startsWith('..') && !path.isAbsolute(relativePath))
 }
 
 async function deleteBranch(branch: string, force: boolean, cwd?: string) {

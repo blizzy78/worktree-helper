@@ -220,6 +220,41 @@ describe('copy files hook replay summary counts', () => {
   })
 })
 
+describe('copy files hook replay recursive excludes', () => {
+  it('omits files excluded inside a matched directory from the completion summary count', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await writeTextFile(path.join(repoPath, 'temp', 'public.txt'), 'public\n')
+      await writeTextFile(path.join(repoPath, 'temp', 'private.txt'), 'private\n')
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await addConfigValue('copy.include', 'temp', repoPath)
+      await addConfigValue('copy.exclude', 'temp/private.txt', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayCopyHook(targetDir, capture.context)
+
+      expect(capture.stdout).toBe(`Copying files\nCopied 1 file to ${targetDir}\n`)
+    })
+  })
+
+  it('removes stale excluded files inside an existing target directory on replay', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      await writeTextFile(path.join(repoPath, 'temp', 'public.txt'), 'public\n')
+      await writeTextFile(path.join(repoPath, 'temp', 'private.txt'), 'private\n')
+      const targetDir = path.join(rootPath, 'target')
+      await writeTextFile(path.join(targetDir, 'temp', 'private.txt'), 'stale\n')
+      await addConfigValue('copy.include', 'temp', repoPath)
+      await addConfigValue('copy.exclude', 'temp/private.txt', repoPath)
+      const capture = createOutputCapture(repoPath)
+
+      await replayCopyHook(targetDir, capture.context)
+
+      await expect(readTextFile(path.join(targetDir, 'temp', 'public.txt'))).resolves.toBe('public\n')
+      await expect(pathExists(path.join(targetDir, 'temp', 'private.txt'))).resolves.toBe(false)
+    })
+  })
+})
+
 describe('copy files hook replay summary target paths', () => {
   it('normalizes relative target paths with trailing slashes in the completion summary', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {

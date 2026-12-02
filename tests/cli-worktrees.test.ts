@@ -60,14 +60,25 @@ describe('CLI new command wiring', () => {
     })
   })
 
-  it('accepts a whitespace-only --dir value on new', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      const expectedPath = path.join(repoPath, '   ')
+  it('accepts a whitespace directory name in --dir on new', async () => {
+    await withTempRepo(async ({ repoPath, rootPath }) => {
+      const expectedPath = path.join(rootPath, '   ')
 
-      const result = await invokeCLI(['new', '--dir', '   ', 'topic'], repoPath)
+      const result = await invokeCLI(['new', '--dir', '../   ', 'topic'], repoPath)
 
       expect(result.exitCode).toBe(0)
       expect(result.stdout).toBe(`Created worktree for branch topic in ${expectedPath}\n`)
+    })
+  })
+})
+
+describe('CLI new command hook output and validation', () => {
+  it('rejects new targeting a directory inside the current worktree', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const result = await invokeCLI(['new', '--dir', 'nested/topic', 'topic'], repoPath)
+
+      expect(result.exitCode).toBe(1)
+      expect(result.stderr).toContain('cannot overlap')
     })
   })
 
