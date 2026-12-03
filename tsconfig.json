@@ -23,6 +23,7 @@
     "eslint.config.mjs",
     "prettier.config.js",
     "rollup.config.mjs",
+    "scripts/**/*.mjs",
     "vitest.config.ts"
   ]
 }

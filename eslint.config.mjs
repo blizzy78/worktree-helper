@@ -5,6 +5,21 @@ import { defineConfig } from 'eslint/config'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
+const baseRestrictedSyntax = [
+  {
+    selector: 'ImportExpression',
+    message: 'Dynamic imports are not allowed. Use static imports instead.',
+  },
+  {
+    selector: 'TSImportType',
+    message: 'typeof import() is not allowed. Use static imports instead.',
+  },
+  {
+    selector: 'WhileStatement[test.type="Literal"][test.value=true]',
+    message: 'Use for (;;) instead of while (true) for infinite loops.',
+  },
+]
+
 export default defineConfig(
   {
     ignores: ['dist/**'],
@@ -44,22 +59,31 @@ export default defineConfig(
       '@typescript-eslint/only-throw-error': 'off',
       '@typescript-eslint/require-await': 'error',
       '@typescript-eslint/unbound-method': 'off',
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector: 'ImportExpression',
-          message: 'Dynamic imports are not allowed. Use static imports instead.',
-        },
-        {
-          selector: 'TSImportType',
-          message: 'typeof import() is not allowed. Use static imports instead.',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...baseRestrictedSyntax],
+      'no-else-return': ['error', { allowElseIf: false }],
+      'max-depth': ['error', 3],
       curly: 'error',
       'brace-style': ['error', '1tbs', { allowSingleLine: false }],
       'max-lines': ['error', { max: 400, skipBlankLines: false, skipComments: false }],
       'max-lines-per-function': ['error', { max: 100, skipBlankLines: false, skipComments: false }],
       complexity: ['error', { variant: 'modified' }],
+    },
+  },
+  {
+    files: ['tests/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...baseRestrictedSyntax,
+        {
+          selector: 'Literal[value="--help"]',
+          message: 'Do not assert --help output in tests.',
+        },
+        {
+          selector: 'Literal[value=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i]',
+          message: 'Generate random UUIDs at runtime instead of hardcoding them.',
+        },
+      ],
     },
   },
 )

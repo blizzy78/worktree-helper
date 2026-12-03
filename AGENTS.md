@@ -1,16 +1,8 @@
 # worktree-helper
 
-A repository-scoped CLI that creates, removes, and inspects Git worktrees, plus checks whether one branch's work has landed in other local branches.
+Run `pnpm --silent lint && pnpm --silent build` directly and read the full output; it is already minimal.
 
-## Commands
-
-```bash
-# lint + typecheck + build (produces minimal output, do not use head/tail to filter)
-pnpm --silent lint && pnpm --silent build
-
-# tests + coverage gate
-pnpm test
-```
+Read `CODING_STANDARDS.md` when writing or reviewing code and tests.
 
 ## Agent skills
 
