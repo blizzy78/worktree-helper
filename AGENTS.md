@@ -2,8 +2,6 @@
 
 Run `pnpm --silent lint && pnpm --silent build` directly and read the full output; it is already minimal.
 
-Read `CODING_STANDARDS.md` when writing or reviewing code and tests.
-
 ## Agent skills
 
 ### Issue tracker
