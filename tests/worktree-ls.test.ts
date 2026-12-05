@@ -3,6 +3,7 @@ import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
+import { type RepositoryWorkspace, resolveRepositoryWorkspace } from '../src/git.js'
 import type { WorktreeInfo } from '../src/types.js'
 import { createWorktree, listWorktrees } from '../src/worktrees.js'
 import { git, withTempDir, withTempRepo } from './helpers.js'
@@ -11,11 +12,11 @@ type WorktreeEntry = Pick<WorktreeInfo, 'branch' | 'path'>
 
 describe('worktree listing', () => {
   it('lists all worktrees for the repository', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      await createWorktree('alpha', { cwd: repoPath })
-      await createWorktree('beta', { cwd: repoPath })
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
+      await createWorktree(workspace, 'alpha')
+      await createWorktree(workspace, 'beta')
 
-      const worktrees = await listWorktrees(repoPath)
+      const worktrees = await listWorktrees(workspace)
 
       expect(
         worktrees.map((worktree) => ({ branch: worktree.branch, path: worktree.path }) satisfies WorktreeEntry),
@@ -28,27 +29,27 @@ describe('worktree listing', () => {
   })
 
   it('marks detached worktrees', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const detached = await createAndFindDetachedWorktree(repoPath, rootPath)
+    await withTempRepo(async ({ rootPath, workspace }) => {
+      const detached = await createAndFindDetachedWorktree(workspace, rootPath)
 
       expect(detached?.detached).toBe(true)
     })
   })
 
   it('leaves branch unset for detached worktrees', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const detached = await createAndFindDetachedWorktree(repoPath, rootPath)
+    await withTempRepo(async ({ rootPath, workspace }) => {
+      const detached = await createAndFindDetachedWorktree(workspace, rootPath)
 
       expect(detached?.branch).toBeNull()
     })
   })
 
   it('marks locked worktrees', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      const alphaPath = await createWorktree('alpha', { cwd: repoPath })
+    await withTempRepo(async ({ repoPath, workspace }) => {
+      const alphaPath = await createWorktree(workspace, 'alpha')
       await git(['worktree', 'lock', alphaPath], repoPath)
 
-      const worktrees = await listWorktrees(repoPath)
+      const worktrees = await listWorktrees(workspace)
       const locked = worktrees.find((worktree) => worktree.path === alphaPath)
 
       expect(locked?.locked).toBe(true)
@@ -56,11 +57,11 @@ describe('worktree listing', () => {
   })
 
   it('marks prunable worktrees when the worktree directory is missing', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      const alphaPath = await createWorktree('alpha', { cwd: repoPath })
+    await withTempRepo(async ({ workspace }) => {
+      const alphaPath = await createWorktree(workspace, 'alpha')
       await fs.rm(alphaPath, { force: true, recursive: true })
 
-      const worktrees = await listWorktrees(repoPath)
+      const worktrees = await listWorktrees(workspace)
       const prunable = worktrees.find((worktree) => worktree.path === alphaPath)
 
       expect(prunable?.prunable).toBe(true)
@@ -70,20 +71,24 @@ describe('worktree listing', () => {
   it('marks bare repositories in the worktree list', async () => {
     await withTempDir(async (rootPath) => {
       const barePath = path.join(rootPath, 'bare.git')
-      await git(['init', '--bare', barePath], rootPath)
+      const linkedPath = path.join(rootPath, 'linked')
 
-      const worktrees = await listWorktrees(barePath)
+      await git(['init', '--bare', barePath], rootPath)
+      await git(['worktree', 'add', '--orphan', '-b', 'main', linkedPath], barePath)
+
+      const workspace = await resolveRepositoryWorkspace(linkedPath)
+      const worktrees = await listWorktrees(workspace)
 
       expect(worktrees[0]?.bare).toBe(true)
     })
   })
 })
 
-async function createAndFindDetachedWorktree(repoPath: string, rootPath: string) {
+async function createAndFindDetachedWorktree(workspace: RepositoryWorkspace, rootPath: string) {
   const detachedPath = path.join(rootPath, 'detached')
-  await git(['worktree', 'add', '--detach', detachedPath], repoPath)
+  await git(['worktree', 'add', '--detach', detachedPath], workspace.rootPath)
 
-  const worktrees = await listWorktrees(repoPath)
+  const worktrees = await listWorktrees(workspace)
 
   return worktrees.find((worktree) => worktree.path === detachedPath)
 }

@@ -6,9 +6,8 @@ import picomatch from 'picomatch'
 
 import { getCopyExcludePatterns, getCopyIncludePatterns, getPostCreateHooks } from './config.js'
 import { UserError } from './errors.js'
-import { getCurrentWorktreeRoot, runBashCommand } from './git.js'
-import { ensureDisjointRoots } from './paths.js'
-import type { CommandContext } from './types.js'
+import { type RepositoryWorkspace, runBashCommand } from './git.js'
+import type { OutputStreams } from './types.js'
 
 const INTERNAL_COPY_EXCLUDES = ['.git', '.git/**']
 
@@ -38,26 +37,40 @@ interface CopyPlanEntry {
   relativePath: string
 }
 
-export async function runWorktreeCreatedHooks(targetPath: string, context: CommandContext = {}) {
-  await runConfiguredCopy(targetPath, context)
-  await runConfiguredPostCreateHooks(targetPath, context)
+export async function runWorktreeCreatedHooks(
+  workspace: RepositoryWorkspace,
+  targetPath: string,
+  output: OutputStreams = {},
+) {
+  await runConfiguredCopy(workspace, targetPath, output)
+  await runConfiguredPostCreateHooks(workspace, targetPath, output)
 }
 
-export async function replayPostCreateHook(directory: string, context: CommandContext = {}) {
-  const targetPath = await resolveReplayDirectory(directory, context.cwd)
+export async function replayPostCreateHook(
+  workspace: RepositoryWorkspace,
+  directory: string,
+  output: OutputStreams = {},
+) {
+  const targetPath = await resolveReplayDirectory(directory, workspace.cwd)
 
-  await runConfiguredPostCreateHooks(targetPath, context, 'No post-create hooks configured')
+  await runConfiguredPostCreateHooks(workspace, targetPath, output, 'No post-create hooks configured')
 }
 
-export async function replayCopyHook(directory: string, context: CommandContext = {}) {
-  const targetPath = await resolveReplayDirectory(directory, context.cwd)
+export async function replayCopyHook(workspace: RepositoryWorkspace, directory: string, output: OutputStreams = {}) {
+  const targetPath = await resolveReplayDirectory(directory, workspace.cwd)
+  await workspace.ensureDisjointTarget(targetPath)
 
-  await runConfiguredCopy(targetPath, context)
+  await runConfiguredCopy(workspace, targetPath, output)
 }
 
-async function runConfiguredPostCreateHooks(targetPath: string, context: CommandContext, emptyMessage?: string) {
-  const commands = await getPostCreateHooks(context.cwd)
-  const stdout = context.stdout ?? process.stdout
+async function runConfiguredPostCreateHooks(
+  workspace: RepositoryWorkspace,
+  targetPath: string,
+  output: OutputStreams,
+  emptyMessage?: string,
+) {
+  const commands = await getPostCreateHooks(workspace)
+  const stdout = output.stdout ?? process.stdout
 
   if (commands.length === 0) {
     if (emptyMessage) {
@@ -73,7 +86,7 @@ async function runConfiguredPostCreateHooks(targetPath: string, context: Command
     const result = await runBashCommand(command, {
       cwd: targetPath,
       mirrorOutput: true,
-      stderr: context.stderr,
+      stderr: output.stderr,
       stdout,
     })
 
@@ -83,20 +96,18 @@ async function runConfiguredPostCreateHooks(targetPath: string, context: Command
   }
 }
 
-async function runConfiguredCopy(targetRoot: string, context: CommandContext) {
-  const [sourceRoot, includePatterns, excludePatterns] = await Promise.all([
-    getCurrentWorktreeRoot(context.cwd),
-    getCopyIncludePatterns(context.cwd),
-    getCopyExcludePatterns(context.cwd),
+async function runConfiguredCopy(workspace: RepositoryWorkspace, targetRoot: string, output: OutputStreams) {
+  const [includePatterns, excludePatterns] = await Promise.all([
+    getCopyIncludePatterns(workspace),
+    getCopyExcludePatterns(workspace),
   ])
-
-  await ensureDisjointRoots(sourceRoot, targetRoot)
 
   if (includePatterns.length === 0) {
     return
   }
 
-  const stdout = context.stdout ?? process.stdout
+  const sourceRoot = workspace.rootPath
+  const stdout = output.stdout ?? process.stdout
   stdout.write('Copying files\n')
 
   const effectiveExcludes = [...INTERNAL_COPY_EXCLUDES, ...excludePatterns]
@@ -267,8 +278,8 @@ function formatCopySummary(fileCount: number, targetRoot: string) {
   return `Copied ${fileCount} ${unit} to ${targetRoot}`
 }
 
-async function resolveReplayDirectory(directory: string, cwd?: string) {
-  const targetPath = path.resolve(cwd ?? process.cwd(), directory)
+async function resolveReplayDirectory(directory: string, cwd: string) {
+  const targetPath = path.resolve(cwd, directory)
   const stats = await getExistingDirectoryStats(targetPath, directory)
 
   if (!stats.isDirectory()) {

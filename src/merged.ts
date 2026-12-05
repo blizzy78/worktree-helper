@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
-import { runGit } from './git.js'
+import type { RepositoryWorkspace } from './git.js'
 import { withTempDirectory } from './temp-paths.js'
 
 const COLOR_RESET = '\u001B[0m'
@@ -23,13 +23,13 @@ export type MergedSearchLimit = number | 'all'
 type MergedStatusKind = 'exact' | 'merged-with-changes' | 'partial-or-none'
 
 export async function getMergedBranchStatuses(
+  workspace: RepositoryWorkspace,
   targetBranches?: string[],
-  cwd?: string,
   searchLimit?: MergedSearchLimit,
 ) {
   const effectiveSearchLimit = searchLimit === 'all' ? undefined : (searchLimit ?? DEFAULT_TARGET_HISTORY_SEARCH_LIMIT)
-  const currentBranch = await getCurrentBranch(cwd)
-  const localBranches = await listLocalBranches(cwd)
+  const currentBranch = await getCurrentBranch(workspace)
+  const localBranches = await listLocalBranches(workspace)
   const comparisonBranches = resolveComparisonBranches(currentBranch, localBranches, targetBranches)
 
   if (comparisonBranches.length === 0) {
@@ -39,11 +39,11 @@ export async function getMergedBranchStatuses(
   return await Promise.all(
     comparisonBranches.map(async (branch) => {
       const context = {
-        comparisonBase: await inferComparisonBase({ currentBranch, cwd, targetBranch: branch }),
+        comparisonBase: await inferComparisonBase({ currentBranch, targetBranch: branch, workspace }),
         currentBranch,
-        cwd,
         searchLimit: effectiveSearchLimit,
         targetBranch: branch,
+        workspace,
       } satisfies MergeClassificationContext
 
       return {
@@ -68,8 +68,8 @@ export function formatMergedBranchStatuses(statuses: MergedBranchStatus[]) {
   )
 }
 
-async function getCurrentBranch(cwd?: string) {
-  const result = await runGit(['branch', '--show-current'], { cwd })
+async function getCurrentBranch(workspace: RepositoryWorkspace) {
+  const result = await workspace.runGit(['branch', '--show-current'])
   const currentBranch = result.stdout.trim()
 
   if (currentBranch.length === 0) {
@@ -79,8 +79,8 @@ async function getCurrentBranch(cwd?: string) {
   return currentBranch
 }
 
-async function listLocalBranches(cwd?: string) {
-  const result = await runGit(['for-each-ref', '--format=%(refname:short)', '--sort=refname', 'refs/heads'], { cwd })
+async function listLocalBranches(workspace: RepositoryWorkspace) {
+  const result = await workspace.runGit(['for-each-ref', '--format=%(refname:short)', '--sort=refname', 'refs/heads'])
 
   return result.stdout
     .split(/\r?\n/u)
@@ -144,15 +144,17 @@ function getStatusColor(kind: MergedStatusKind) {
 interface MergeClassificationContext {
   comparisonBase: string
   currentBranch: string
-  cwd?: string
   searchLimit?: number
   targetBranch: string
+  workspace: RepositoryWorkspace
 }
 
 async function classifyMergeStatus(context: MergeClassificationContext): Promise<MergedStatusKind> {
-  const diffResult = await runGit(['diff', '--binary', `${context.comparisonBase}..${context.currentBranch}`], {
-    cwd: context.cwd,
-  })
+  const diffResult = await context.workspace.runGit([
+    'diff',
+    '--binary',
+    `${context.comparisonBase}..${context.currentBranch}`,
+  ])
 
   if (diffResult.stdout.length === 0) {
     return 'exact'
@@ -164,7 +166,7 @@ async function classifyMergeStatus(context: MergeClassificationContext): Promise
     return 'partial-or-none'
   }
 
-  if (await classifyExactMerge(historyCommits, diffResult.stdout, context.cwd)) {
+  if (await classifyExactMerge(context.workspace, historyCommits, diffResult.stdout)) {
     return 'exact'
   }
 
@@ -184,7 +186,7 @@ async function listTargetHistoryCommits(context: MergeClassificationContext) {
 
   args.push(`${context.comparisonBase}..${context.targetBranch}`)
 
-  const result = await runGit(args, { cwd: context.cwd })
+  const result = await context.workspace.runGit(args)
 
   return result.stdout
     .split(/\r?\n/u)
@@ -193,7 +195,7 @@ async function listTargetHistoryCommits(context: MergeClassificationContext) {
     .reverse()
 }
 
-async function classifyExactMerge(historyCommits: string[], patch: string, cwd?: string) {
+async function classifyExactMerge(workspace: RepositoryWorkspace, historyCommits: string[], patch: string) {
   return await withTempDirectory('wth-merged-', async (tempDirectory) => {
     const patchPath = path.join(tempDirectory, 'branch.patch')
     const indexPath = path.join(tempDirectory, 'index')
@@ -202,7 +204,7 @@ async function classifyExactMerge(historyCommits: string[], patch: string, cwd?:
     await fs.writeFile(patchPath, patch, 'utf8')
 
     for (const commit of historyCommits) {
-      if (await commitContainsPatchExactly(commit, patchPath, env, cwd)) {
+      if (await commitContainsPatchExactly(workspace, commit, patchPath, env)) {
         return true
       }
     }
@@ -211,12 +213,16 @@ async function classifyExactMerge(historyCommits: string[], patch: string, cwd?:
   })
 }
 
-async function commitContainsPatchExactly(commit: string, patchPath: string, env: NodeJS.ProcessEnv, cwd?: string) {
-  await runGit(['read-tree', `${commit}^{tree}`], { cwd, env })
+async function commitContainsPatchExactly(
+  workspace: RepositoryWorkspace,
+  commit: string,
+  patchPath: string,
+  env: NodeJS.ProcessEnv,
+) {
+  await workspace.runGit(['read-tree', `${commit}^{tree}`], { env })
 
-  const applyResult = await runGit(['apply', '--cached', '--reverse', '--check', patchPath], {
+  const applyResult = await workspace.runGit(['apply', '--cached', '--reverse', '--check', patchPath], {
     allowFailure: true,
-    cwd,
     env,
   })
 
@@ -225,7 +231,7 @@ async function commitContainsPatchExactly(commit: string, patchPath: string, env
 
 async function classifyMergedWithChanges(context: MergeClassificationContext, historyCommits: string[]) {
   for (const commit of historyCommits) {
-    if (await mergeIntoTargetIsNoOp(context.currentBranch, commit, context.cwd)) {
+    if (await mergeIntoTargetIsNoOp(context.workspace, context.currentBranch, commit)) {
       return true
     }
   }
@@ -233,12 +239,11 @@ async function classifyMergedWithChanges(context: MergeClassificationContext, hi
   return false
 }
 
-async function mergeIntoTargetIsNoOp(currentBranch: string, targetCommit: string, cwd?: string) {
+async function mergeIntoTargetIsNoOp(workspace: RepositoryWorkspace, currentBranch: string, targetCommit: string) {
   const [targetTree, mergeResult] = await Promise.all([
-    revParse(`${targetCommit}^{tree}`, cwd),
-    runGit(['merge-tree', '--write-tree', targetCommit, currentBranch], {
+    revParse(workspace, `${targetCommit}^{tree}`),
+    workspace.runGit(['merge-tree', '--write-tree', targetCommit, currentBranch], {
       allowFailure: true,
-      cwd,
     }),
   ])
 
@@ -258,44 +263,44 @@ interface BaseCandidate {
 
 interface ComparisonBaseContext {
   currentBranch: string
-  cwd?: string
   targetBranch: string
+  workspace: RepositoryWorkspace
 }
 
 async function inferComparisonBase(context: ComparisonBaseContext) {
-  const currentHead = await revParse(context.currentBranch, context.cwd)
+  const currentHead = await revParse(context.workspace, context.currentBranch)
   const candidates: BaseCandidate[] = []
 
   const forkPoint = await resolveBaseCandidate(
+    context.workspace,
     ['merge-base', '--fork-point', context.targetBranch, context.currentBranch],
     currentHead,
-    context.cwd,
   )
 
   if (forkPoint !== null) {
     candidates.push({
       commit: forkPoint,
-      depth: await getCommitDepth(forkPoint, context.cwd),
+      depth: await getCommitDepth(context.workspace, forkPoint),
       strategy: 'fork-point',
     })
   }
 
   const mergeBase = await resolveBaseCandidate(
+    context.workspace,
     ['merge-base', context.targetBranch, context.currentBranch],
     currentHead,
-    context.cwd,
   )
 
   if (mergeBase !== null) {
     candidates.push({
       commit: mergeBase,
-      depth: await getCommitDepth(mergeBase, context.cwd),
+      depth: await getCommitDepth(context.workspace, mergeBase),
       strategy: 'merge-base',
     })
   }
 
   if (candidates.length === 0) {
-    const firstParent = await tryResolveSingleLine(['rev-parse', `${context.currentBranch}^`], context.cwd)
+    const firstParent = await tryResolveSingleLine(context.workspace, ['rev-parse', `${context.currentBranch}^`])
     return firstParent ?? currentHead
   }
 
@@ -312,13 +317,13 @@ async function inferComparisonBase(context: ComparisonBaseContext) {
   return candidates[0]?.commit ?? currentHead
 }
 
-async function revParse(revision: string, cwd?: string) {
-  const result = await runGit(['rev-parse', '--verify', revision], { cwd })
+async function revParse(workspace: RepositoryWorkspace, revision: string) {
+  const result = await workspace.runGit(['rev-parse', '--verify', revision])
   return result.stdout.trim()
 }
 
-async function resolveBaseCandidate(args: string[], currentHead: string, cwd?: string) {
-  const value = await tryResolveSingleLine(args, cwd)
+async function resolveBaseCandidate(workspace: RepositoryWorkspace, args: string[], currentHead: string) {
+  const value = await tryResolveSingleLine(workspace, args)
 
   if (!value || value === currentHead) {
     return null
@@ -327,13 +332,13 @@ async function resolveBaseCandidate(args: string[], currentHead: string, cwd?: s
   return value
 }
 
-async function getCommitDepth(commit: string, cwd?: string) {
-  const result = await runGit(['rev-list', '--count', commit], { cwd })
+async function getCommitDepth(workspace: RepositoryWorkspace, commit: string) {
+  const result = await workspace.runGit(['rev-list', '--count', commit])
   return Number.parseInt(result.stdout.trim(), 10)
 }
 
-async function tryResolveSingleLine(args: string[], cwd?: string) {
-  const result = await runGit(args, { allowFailure: true, cwd })
+async function tryResolveSingleLine(workspace: RepositoryWorkspace, args: string[]) {
+  const result = await workspace.runGit(args, { allowFailure: true })
 
   if (result.exitCode !== 0) {
     return null

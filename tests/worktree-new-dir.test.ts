@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import { addConfigValue, getConfigValues, setConfigValue } from '../src/config.js'
 import { UserError } from '../src/errors.js'
+import { resolveRepositoryWorkspace } from '../src/git.js'
 import { createWorktree } from '../src/worktrees.js'
 import {
   branchExists,
@@ -24,8 +25,8 @@ interface TargetDestination {
 
 describe('worktree creation explicit directory resolution', () => {
   it('creates a worktree at an exact relative directory from the main worktree root without appending the branch name', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const createdPath = await createWorktree('feature/demo', { cwd: repoPath, dir: '../custom-dir' })
+    await withTempRepo(async ({ rootPath, workspace }) => {
+      const createdPath = await createWorktree(workspace, 'feature/demo', { dir: '../custom-dir' })
       const expectedPath = path.join(rootPath, 'custom-dir')
 
       expect(createdPath).toBe(expectedPath)
@@ -39,7 +40,8 @@ describe('worktree creation explicit directory resolution', () => {
       const nestedDir = path.join(repoPath, 'sub', 'dir')
       await fs.mkdir(nestedDir, { recursive: true })
 
-      const createdPath = await createWorktree('alpha', { cwd: nestedDir, dir: '../custom-dir' })
+      const nestedWorkspace = await resolveRepositoryWorkspace(nestedDir)
+      const createdPath = await createWorktree(nestedWorkspace, 'alpha', { dir: '../custom-dir' })
       const expectedPath = path.join(rootPath, 'custom-dir')
 
       expect(createdPath).toBe(expectedPath)
@@ -49,10 +51,11 @@ describe('worktree creation explicit directory resolution', () => {
   })
 
   it('resolves an explicit relative directory from the linked worktree root', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const alphaPath = await createWorktree('alpha', { cwd: repoPath, dir: '../linked/alpha' })
+    await withTempRepo(async ({ rootPath, workspace }) => {
+      const alphaPath = await createWorktree(workspace, 'alpha', { dir: '../linked/alpha' })
 
-      const betaPath = await createWorktree('beta', { cwd: alphaPath, dir: '../custom-beta' })
+      const alphaWorkspace = await resolveRepositoryWorkspace(alphaPath)
+      const betaPath = await createWorktree(alphaWorkspace, 'beta', { dir: '../custom-beta' })
       const expectedPath = path.join(rootPath, 'linked', 'custom-beta')
 
       expect(betaPath).toBe(expectedPath)
@@ -61,12 +64,13 @@ describe('worktree creation explicit directory resolution', () => {
   })
 
   it('resolves an explicit relative directory from the linked worktree root when invoked in a nested subdirectory', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const alphaPath = await createWorktree('alpha', { cwd: repoPath, dir: '../linked/alpha' })
+    await withTempRepo(async ({ rootPath, workspace }) => {
+      const alphaPath = await createWorktree(workspace, 'alpha', { dir: '../linked/alpha' })
       const nestedDir = path.join(alphaPath, 'deep', 'nested')
       await fs.mkdir(nestedDir, { recursive: true })
 
-      const betaPath = await createWorktree('beta', { cwd: nestedDir, dir: '../custom-beta' })
+      const nestedWorkspace = await resolveRepositoryWorkspace(nestedDir)
+      const betaPath = await createWorktree(nestedWorkspace, 'beta', { dir: '../custom-beta' })
       const expectedPath = path.join(rootPath, 'linked', 'custom-beta')
 
       expect(betaPath).toBe(expectedPath)
@@ -76,10 +80,10 @@ describe('worktree creation explicit directory resolution', () => {
   })
 
   it('creates a worktree at an exact absolute directory from the main worktree', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ rootPath, workspace }) => {
       const targetDir = path.join(rootPath, 'exact-alpha')
 
-      const createdPath = await createWorktree('alpha', { cwd: repoPath, dir: targetDir })
+      const createdPath = await createWorktree(workspace, 'alpha', { dir: targetDir })
 
       expect(createdPath).toBe(targetDir)
       await expect(pathExists(targetDir)).resolves.toBe(true)
@@ -87,11 +91,12 @@ describe('worktree creation explicit directory resolution', () => {
   })
 
   it('creates a worktree at an exact absolute directory from a linked worktree', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const alphaPath = await createWorktree('alpha', { cwd: repoPath })
+    await withTempRepo(async ({ rootPath, workspace }) => {
+      const alphaPath = await createWorktree(workspace, 'alpha')
       const targetDir = path.join(rootPath, 'exact-beta')
 
-      const createdPath = await createWorktree('beta', { cwd: alphaPath, dir: targetDir })
+      const alphaWorkspace = await resolveRepositoryWorkspace(alphaPath)
+      const createdPath = await createWorktree(alphaWorkspace, 'beta', { dir: targetDir })
 
       expect(createdPath).toBe(targetDir)
       await expect(pathExists(targetDir)).resolves.toBe(true)
@@ -101,10 +106,10 @@ describe('worktree creation explicit directory resolution', () => {
 
 describe('worktree creation explicit directory behavior', () => {
   it('bypasses configured worktrees.dir when explicit dir is provided', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      await setConfigValue('worktrees.dir', '../configured-trees', repoPath)
+    await withTempRepo(async ({ rootPath, workspace }) => {
+      await setConfigValue(workspace, 'worktrees.dir', '../configured-trees')
 
-      const createdPath = await createWorktree('alpha', { cwd: repoPath, dir: '../override-dir' })
+      const createdPath = await createWorktree(workspace, 'alpha', { dir: '../override-dir' })
       const expectedPath = path.join(rootPath, 'override-dir')
 
       expect(createdPath).toBe(expectedPath)
@@ -114,18 +119,18 @@ describe('worktree creation explicit directory behavior', () => {
   })
 
   it('does not modify configured worktrees.dir when explicit dir is provided', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await setConfigValue('worktrees.dir', '../configured-trees', repoPath)
+    await withTempRepo(async ({ workspace }) => {
+      await setConfigValue(workspace, 'worktrees.dir', '../configured-trees')
 
-      await createWorktree('alpha', { cwd: repoPath, dir: '../override-dir' })
+      await createWorktree(workspace, 'alpha', { dir: '../override-dir' })
 
-      await expect(getConfigValues('worktrees.dir', repoPath)).resolves.toEqual(['../configured-trees'])
+      await expect(getConfigValues(workspace, 'worktrees.dir')).resolves.toEqual(['../configured-trees'])
     })
   })
 
   it('accepts and resolves a whitespace explicit directory name', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const createdPath = await createWorktree('alpha', { cwd: repoPath, dir: '../   ' })
+    await withTempRepo(async ({ rootPath, workspace }) => {
+      const createdPath = await createWorktree(workspace, 'alpha', { dir: '../   ' })
       const expectedPath = path.join(rootPath, '   ')
 
       expect(createdPath).toBe(expectedPath)
@@ -134,10 +139,10 @@ describe('worktree creation explicit directory behavior', () => {
   })
 
   it('creates missing parent directories for a nested explicit directory', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ rootPath, workspace }) => {
       const targetDir = path.join(rootPath, 'nested', 'parents', 'custom')
 
-      const createdPath = await createWorktree('alpha', { cwd: repoPath, dir: targetDir })
+      const createdPath = await createWorktree(workspace, 'alpha', { dir: targetDir })
 
       expect(createdPath).toBe(targetDir)
       await expect(pathExists(targetDir)).resolves.toBe(true)
@@ -145,37 +150,37 @@ describe('worktree creation explicit directory behavior', () => {
   })
 
   it('copies configured files into an explicit directory', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const targetDir = path.join(rootPath, 'custom-copied')
       await writeTextFile(path.join(repoPath, 'settings.local'), 'local-settings\n')
-      await addConfigValue('copy.include', 'settings.local', repoPath)
-      const capture = createOutputCapture(repoPath)
+      await addConfigValue(workspace, 'copy.include', 'settings.local')
+      const capture = createOutputCapture()
 
-      await createWorktree('alpha', { ...capture.context, dir: targetDir })
+      await createWorktree(workspace, 'alpha', { ...capture.output, dir: targetDir })
 
       await expect(readTextFile(path.join(targetDir, 'settings.local'))).resolves.toBe('local-settings\n')
     })
   })
 
   it('runs post-create hooks in an explicit directory', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ rootPath, workspace }) => {
       const targetDir = path.join(rootPath, 'custom-hooked')
-      await addConfigValue('hook.post-create', 'pwd > hook-pwd', repoPath)
-      const capture = createOutputCapture(repoPath)
+      await addConfigValue(workspace, 'hook.post-create', 'pwd > hook-pwd')
+      const capture = createOutputCapture()
 
-      await createWorktree('alpha', { ...capture.context, dir: targetDir })
+      await createWorktree(workspace, 'alpha', { ...capture.output, dir: targetDir })
 
       await expect(readTextFile(path.join(targetDir, 'hook-pwd'))).resolves.toBe(`${targetDir}\n`)
     })
   })
 
   it('combines explicit directory with a requested source revision', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       await git(['branch', 'seed'], repoPath)
       await commitFile(repoPath, 'README.md', 'initial\nsecond\n', 'second')
       const targetDir = path.join(rootPath, 'seeded-custom')
 
-      await createWorktree('topic', { cwd: repoPath, dir: targetDir, from: 'seed' })
+      await createWorktree(workspace, 'topic', { dir: targetDir, from: 'seed' })
 
       const [worktreeHead, seedHead] = await Promise.all([
         git(['rev-parse', 'HEAD'], targetDir),
@@ -219,11 +224,11 @@ describe('worktree creation target non-existence guard', () => {
   it.each(existingTargetCases)(
     'fails with a user error when a %s target already exists as a %s',
     async (_modeLabel, _entryLabel, resolveDestination, createEntry) => {
-      await withTempRepo(async ({ repoPath, rootPath }) => {
+      await withTempRepo(async ({ rootPath, workspace }) => {
         const destination = resolveDestination(rootPath)
         await createEntry(destination.path, rootPath)
 
-        await expect(createWorktree('alpha', { cwd: repoPath, dir: destination.dir })).rejects.toThrow(
+        await expect(createWorktree(workspace, 'alpha', { dir: destination.dir })).rejects.toThrow(
           new UserError(`target path already exists: ${destination.path}`),
         )
       })
@@ -233,11 +238,11 @@ describe('worktree creation target non-existence guard', () => {
   it.each(destinationModes)(
     'does not create the branch when a %s target path already exists',
     async (_modeLabel, resolveDestination) => {
-      await withTempRepo(async ({ repoPath, rootPath }) => {
+      await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
         const destination = resolveDestination(rootPath)
         await createExistingEmptyDir(destination.path)
 
-        await expect(createWorktree('alpha', { cwd: repoPath, dir: destination.dir })).rejects.toThrow(UserError)
+        await expect(createWorktree(workspace, 'alpha', { dir: destination.dir })).rejects.toThrow(UserError)
         await expect(branchExists('alpha', repoPath)).resolves.toBe(false)
       })
     },
@@ -251,51 +256,51 @@ describe('worktree creation root overlap validation', () => {
     ['dot-prefixed directory inside current worktree', '..cache'],
     ['ancestor directory containing current worktree', '..'],
   ])('rejects explicit dir targeting %s', async (_label, dir) => {
-    await withTempRepo(async ({ repoPath }) => {
-      await expect(createWorktree('alpha', { cwd: repoPath, dir })).rejects.toThrow('cannot overlap')
+    await withTempRepo(async ({ workspace }) => {
+      await expect(createWorktree(workspace, 'alpha', { dir })).rejects.toThrow('cannot overlap')
     })
   })
 
   it('rejects explicit dir resolving inside the current worktree through a symlink', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const repoLink = path.join(rootPath, 'repo-link')
       await fs.symlink(repoPath, repoLink)
 
       await expect(
-        createWorktree('alpha', { cwd: repoPath, dir: path.join(repoLink, 'nested', 'alpha') }),
+        createWorktree(workspace, 'alpha', { dir: path.join(repoLink, 'nested', 'alpha') }),
       ).rejects.toThrow('cannot overlap')
     })
   })
 
   it('rejects configured worktrees.dir resolving inside the current worktree', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await setConfigValue('worktrees.dir', 'trees', repoPath)
+    await withTempRepo(async ({ workspace }) => {
+      await setConfigValue(workspace, 'worktrees.dir', 'trees')
 
-      await expect(createWorktree('alpha', { cwd: repoPath })).rejects.toThrow('cannot overlap')
+      await expect(createWorktree(workspace, 'alpha')).rejects.toThrow('cannot overlap')
     })
   })
 
   it('rejects configured worktrees.dir resolving into the current worktree through a symlink', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const repoLink = path.join(rootPath, 'repo-link')
       await fs.symlink(repoPath, repoLink)
-      await setConfigValue('worktrees.dir', repoLink, repoPath)
+      await setConfigValue(workspace, 'worktrees.dir', repoLink)
 
-      await expect(createWorktree('alpha', { cwd: repoPath })).rejects.toThrow('cannot overlap')
+      await expect(createWorktree(workspace, 'alpha')).rejects.toThrow('cannot overlap')
     })
   })
 
   it('does not create the branch when rejecting an overlapping worktree directory', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await expect(createWorktree('alpha', { cwd: repoPath, dir: 'nested/alpha' })).rejects.toThrow(UserError)
+    await withTempRepo(async ({ repoPath, workspace }) => {
+      await expect(createWorktree(workspace, 'alpha', { dir: 'nested/alpha' })).rejects.toThrow(UserError)
 
       await expect(branchExists('alpha', repoPath)).resolves.toBe(false)
     })
   })
 
   it('does not create the target directory when rejecting an overlapping worktree directory', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await expect(createWorktree('alpha', { cwd: repoPath, dir: 'nested/alpha' })).rejects.toThrow(UserError)
+    await withTempRepo(async ({ repoPath, workspace }) => {
+      await expect(createWorktree(workspace, 'alpha', { dir: 'nested/alpha' })).rejects.toThrow(UserError)
 
       await expect(pathExists(path.join(repoPath, 'nested'))).resolves.toBe(false)
     })

@@ -1,7 +1,10 @@
-export interface CommandContext {
-  cwd?: string
+export interface OutputStreams {
   stderr?: OutputWriter
   stdout?: OutputWriter
+}
+
+export interface CommandContext extends OutputStreams {
+  cwd?: string
 }
 
 export interface OutputWriter {

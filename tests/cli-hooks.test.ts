@@ -8,11 +8,11 @@ import { invokeCLI, withTempRepo, writeTextFile } from './helpers.js'
 
 describe('CLI run-hook command wiring', () => {
   it('writes copy files hook progress and completion summary to stdout through run-hook copy', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
       await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
-      await addConfigValue('copy.include', 'notes.local', repoPath)
+      await addConfigValue(workspace, 'copy.include', 'notes.local')
 
       const result = await invokeCLI(['run-hook', 'copy', targetDir], repoPath)
 
@@ -22,11 +22,11 @@ describe('CLI run-hook command wiring', () => {
   })
 
   it('stays silent through run-hook copy when only copy.exclude is configured', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
       await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
-      await addConfigValue('copy.exclude', '*.local', repoPath)
+      await addConfigValue(workspace, 'copy.exclude', '*.local')
 
       const result = await invokeCLI(['run-hook', 'copy', targetDir], repoPath)
 

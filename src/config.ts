@@ -1,6 +1,6 @@
 import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
-import { runGit } from './git.js'
+import type { RepositoryWorkspace } from './git.js'
 
 const DEFAULT_WORKTREES_DIR = '..'
 
@@ -40,9 +40,9 @@ export function formatConfigProperties() {
   ])
 }
 
-export async function getConfigValues(key: string, cwd?: string) {
+export async function getConfigValues(workspace: RepositoryWorkspace, key: string) {
   const normalizedKey = normalizeConfigKey(key)
-  const values = await readConfiguredValues(normalizedKey, cwd)
+  const values = await readConfiguredValues(workspace, normalizedKey)
 
   if (values === null) {
     throw new UserError(`configuration property is not set: ${normalizedKey}`)
@@ -51,21 +51,20 @@ export async function getConfigValues(key: string, cwd?: string) {
   return values
 }
 
-export async function setConfigValue(key: string, value: string, cwd?: string) {
+export async function setConfigValue(workspace: RepositoryWorkspace, key: string, value: string) {
   const normalizedKey = normalizeConfigKey(key)
-  await runGit(['config', '--local', '--replace-all', normalizedKey, value], { cwd })
+  await workspace.runGit(['config', '--local', '--replace-all', normalizedKey, value])
 }
 
-export async function addConfigValue(key: string, value: string, cwd?: string) {
+export async function addConfigValue(workspace: RepositoryWorkspace, key: string, value: string) {
   const normalizedKey = normalizeConfigKey(key)
-  await runGit(['config', '--local', '--add', normalizedKey, value], { cwd })
+  await workspace.runGit(['config', '--local', '--add', normalizedKey, value])
 }
 
-export async function removeConfigValue(key: string, cwd?: string) {
+export async function removeConfigValue(workspace: RepositoryWorkspace, key: string) {
   const normalizedKey = normalizeConfigKey(key)
-  const result = await runGit(['config', '--local', '--unset-all', normalizedKey], {
+  const result = await workspace.runGit(['config', '--local', '--unset-all', normalizedKey], {
     allowFailure: true,
-    cwd,
   })
 
   if (result.exitCode === 0) {
@@ -81,36 +80,35 @@ export async function removeConfigValue(key: string, cwd?: string) {
   )
 }
 
-export async function getWorktreesDirectory(cwd?: string) {
-  const values = await readConfiguredValues('wth.worktrees.dir', cwd)
+export async function getWorktreesDirectory(workspace: RepositoryWorkspace) {
+  const values = await readConfiguredValues(workspace, 'wth.worktrees.dir')
   return values?.[0] ?? DEFAULT_WORKTREES_DIR
 }
 
-export async function getCopyIncludePatterns(cwd?: string) {
-  return getOptionalConfigValues('wth.copy.include', cwd)
+export async function getCopyIncludePatterns(workspace: RepositoryWorkspace) {
+  return getOptionalConfigValues(workspace, 'wth.copy.include')
 }
 
-export async function getCopyExcludePatterns(cwd?: string) {
-  return getOptionalConfigValues('wth.copy.exclude', cwd)
+export async function getCopyExcludePatterns(workspace: RepositoryWorkspace) {
+  return getOptionalConfigValues(workspace, 'wth.copy.exclude')
 }
 
-export async function getPostCreateHooks(cwd?: string) {
-  return getOptionalConfigValues('wth.hook.post-create', cwd)
+export async function getPostCreateHooks(workspace: RepositoryWorkspace) {
+  return getOptionalConfigValues(workspace, 'wth.hook.post-create')
 }
 
 function normalizeConfigKey(key: string): string {
   return key.startsWith('wth.') ? key : `wth.${key}`
 }
 
-async function getOptionalConfigValues(key: string, cwd?: string) {
-  const values = await readConfiguredValues(key, cwd)
+async function getOptionalConfigValues(workspace: RepositoryWorkspace, key: string) {
+  const values = await readConfiguredValues(workspace, key)
   return values ?? []
 }
 
-async function readConfiguredValues(normalizedKey: string, cwd?: string) {
-  const result = await runGit(['config', '--local', '--get-all', normalizedKey], {
+async function readConfiguredValues(workspace: RepositoryWorkspace, normalizedKey: string) {
+  const result = await workspace.runGit(['config', '--local', '--get-all', normalizedKey], {
     allowFailure: true,
-    cwd,
   })
 
   if (result.exitCode !== 0) {

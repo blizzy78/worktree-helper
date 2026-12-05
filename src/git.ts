@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process'
+import fs from 'node:fs/promises'
+import path from 'node:path'
 
 import { UserError } from './errors.js'
 import type { CommandContext } from './types.js'
@@ -11,7 +13,6 @@ interface CommandResult {
 
 interface RunGitOptions {
   allowFailure?: boolean
-  cwd?: string
   env?: NodeJS.ProcessEnv
 }
 
@@ -20,67 +21,52 @@ interface RunShellCommandOptions extends CommandContext {
   mirrorOutput?: boolean
 }
 
-export async function ensureBranchNameIsValid(branch: string, cwd?: string) {
-  const result = await runGit(['check-ref-format', '--branch', branch], {
-    allowFailure: true,
-    cwd,
-  })
-
-  if (result.exitCode !== 0) {
-    throw new UserError(`invalid branch name: ${branch}`)
-  }
+export interface RepositoryWorkspace {
+  readonly cwd: string
+  ensureCWDOutside(worktreePath: string): Promise<void>
+  ensureDisjointTarget(targetPath: string): Promise<void>
+  readonly rootPath: string
+  runGit(args: string[], options?: RunGitOptions): Promise<CommandResult>
 }
 
-export async function ensureInsideGitRepository(cwd?: string) {
-  const result = await runGit(['rev-parse', '--show-toplevel'], {
-    allowFailure: true,
-    cwd,
-  })
+export async function resolveRepositoryWorkspace(cwd?: string): Promise<RepositoryWorkspace> {
+  const effectiveCWD = cwd ?? process.cwd()
+  const result = await runGitInCWD(['rev-parse', '--show-toplevel'], effectiveCWD, { allowFailure: true })
 
   if (result.exitCode !== 0) {
     throw new UserError('current working directory is not inside a git repository')
   }
-}
 
-export async function getCurrentWorktreeRoot(cwd?: string) {
-  const result = await runGit(['rev-parse', '--show-toplevel'], { cwd })
-  return result.stdout.trim()
-}
+  const rootPath = result.stdout.trim()
 
-export async function ensureRevisionExists(revision: string, cwd?: string) {
-  const result = await runGit(['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], {
-    allowFailure: true,
-    cwd,
-  })
+  return {
+    cwd: effectiveCWD,
+    ensureCWDOutside: async (worktreePath) => {
+      const [resolvedCWD, resolvedWorktreePath] = await Promise.all([
+        resolveCanonicalPath(effectiveCWD),
+        resolveCanonicalPath(worktreePath),
+      ])
 
-  if (result.exitCode !== 0) {
-    throw new UserError(`source branch point does not exist: ${revision}`)
+      if (isSameOrNestedPath(resolvedCWD, resolvedWorktreePath)) {
+        throw new UserError(`current working directory is inside worktree: ${worktreePath}`)
+      }
+    },
+    ensureDisjointTarget: async (targetPath) => {
+      const [resolvedRootPath, resolvedTargetPath] = await Promise.all([
+        resolveCanonicalPath(rootPath),
+        resolveCanonicalPath(targetPath),
+      ])
+
+      if (
+        isSameOrNestedPath(resolvedTargetPath, resolvedRootPath) ||
+        isSameOrNestedPath(resolvedRootPath, resolvedTargetPath)
+      ) {
+        throw new UserError(`target directory cannot overlap the current worktree root: ${targetPath}`)
+      }
+    },
+    rootPath,
+    runGit: async (args, options) => await runGitInCWD(args, effectiveCWD, options),
   }
-}
-
-export async function ensureLocalBranchExists(branch: string, cwd?: string) {
-  if (!(await localBranchExists(branch, cwd))) {
-    throw new UserError(`local branch does not exist: ${branch}`)
-  }
-}
-
-export async function localBranchExists(branch: string, cwd?: string) {
-  const result = await runGit(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], {
-    allowFailure: true,
-    cwd,
-  })
-
-  return result.exitCode === 0
-}
-
-export async function runGit(args: string[], options: RunGitOptions = {}) {
-  const result = await runCommand('git', args, { cwd: options.cwd, env: options.env })
-
-  if (!options.allowFailure && result.exitCode !== 0) {
-    throw new UserError(formatGitError(args, result))
-  }
-
-  return result
 }
 
 export async function runBashCommand(command: string, options: RunShellCommandOptions = {}) {
@@ -91,6 +77,16 @@ export async function runBashCommand(command: string, options: RunShellCommandOp
     stderr: options.stderr,
     stdout: options.stdout,
   })
+}
+
+async function runGitInCWD(args: string[], cwd: string, options: RunGitOptions = {}) {
+  const result = await runCommand('git', args, { cwd, env: options.env })
+
+  if (!options.allowFailure && result.exitCode !== 0) {
+    throw new UserError(formatGitError(args, result))
+  }
+
+  return result
 }
 
 function formatGitError(args: string[], result: CommandResult) {
@@ -141,4 +137,41 @@ async function runCommand(command: string, args: string[], options: RunShellComm
   })
 
   return { exitCode, stderr, stdout } satisfies CommandResult
+}
+
+async function resolveCanonicalPath(targetPath: string) {
+  let currentPath = path.resolve(targetPath)
+  const trailingSegments: string[] = []
+
+  for (;;) {
+    try {
+      const resolvedAncestor = await fs.realpath(currentPath)
+
+      return trailingSegments.length === 0
+        ? resolvedAncestor
+        : path.join(resolvedAncestor, ...trailingSegments.reverse())
+    } catch (error) {
+      const parentPath = path.dirname(currentPath)
+
+      if (!isMissingAncestorError(error) || parentPath === currentPath) {
+        throw error
+      }
+
+      trailingSegments.push(path.basename(currentPath))
+      currentPath = parentPath
+    }
+  }
+}
+
+function isSameOrNestedPath(candidatePath: string, rootPath: string) {
+  const relativePath = path.relative(rootPath, candidatePath)
+
+  return (
+    relativePath === '' ||
+    (relativePath !== '..' && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath))
+  )
+}
+
+function isMissingAncestorError(error: unknown) {
+  return error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')
 }

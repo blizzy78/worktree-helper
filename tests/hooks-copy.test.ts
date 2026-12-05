@@ -33,7 +33,7 @@ describe('copy files hook delete-target-first replacement', () => {
     await withTempRepo(async (repo) => {
       const { capture, targetRoot } = await setupReplacementFixture(repo, sourceKind, targetKind)
 
-      await replayCopyHook(targetRoot, capture.context)
+      await replayCopyHook(repo.workspace, targetRoot, capture.output)
 
       await assertReplacementResult(path.join(targetRoot, 'item'), sourceKind)
     })
@@ -45,8 +45,8 @@ describe('copy files hook delete-target-first replacement', () => {
       await withTempRepo(async (repo) => {
         const { capture, targetRoot } = await setupReplacementFixture(repo, sourceKind, targetKind)
 
-        await replayCopyHook(targetRoot, capture.context)
-        await replayCopyHook(targetRoot, capture.context)
+        await replayCopyHook(repo.workspace, targetRoot, capture.output)
+        await replayCopyHook(repo.workspace, targetRoot, capture.output)
 
         await assertReplacementResult(path.join(targetRoot, 'item'), sourceKind)
       })
@@ -54,15 +54,15 @@ describe('copy files hook delete-target-first replacement', () => {
   )
 
   it('removes target-only files when replacing a matched directory', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'bundle', 'fresh.txt'), 'fresh\n')
       await writeTextFile(path.join(targetRoot, 'bundle', 'stale.txt'), 'stale\n')
       await writeTextFile(path.join(targetRoot, 'bundle', 'nested', 'old.txt'), 'old\n')
-      await addConfigValue('copy.include', 'bundle', repoPath)
-      const capture = createOutputCapture(repoPath)
+      await addConfigValue(workspace, 'copy.include', 'bundle')
+      const capture = createOutputCapture()
 
-      await replayCopyHook(targetRoot, capture.context)
+      await replayCopyHook(workspace, targetRoot, capture.output)
 
       await expect(readTextFile(path.join(targetRoot, 'bundle', 'fresh.txt'))).resolves.toBe('fresh\n')
       await expect(pathExists(path.join(targetRoot, 'bundle', 'stale.txt'))).resolves.toBe(false)
@@ -71,17 +71,17 @@ describe('copy files hook delete-target-first replacement', () => {
   })
 
   it('leaves target symlink referent untouched when replacing a target symlink', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       const externalDir = path.join(rootPath, 'external-target')
       await writeTextFile(path.join(repoPath, 'tree', 'fresh.txt'), 'fresh\n')
       await writeTextFile(path.join(externalDir, 'kept.txt'), 'kept\n')
       await fs.mkdir(targetRoot, { recursive: true })
       await fs.symlink(externalDir, path.join(targetRoot, 'tree'))
-      await addConfigValue('copy.include', 'tree', repoPath)
-      const capture = createOutputCapture(repoPath)
+      await addConfigValue(workspace, 'copy.include', 'tree')
+      const capture = createOutputCapture()
 
-      await replayCopyHook(targetRoot, capture.context)
+      await replayCopyHook(workspace, targetRoot, capture.output)
 
       await expect(readTextFile(path.join(externalDir, 'kept.txt'))).resolves.toBe('kept\n')
       await expect(pathExists(path.join(externalDir, 'fresh.txt'))).resolves.toBe(false)
@@ -89,15 +89,15 @@ describe('copy files hook delete-target-first replacement', () => {
   })
 
   it('replaces a target directory symlink pointing to the source directory without mutating the source', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'tree', 'kept.txt'), 'source\n')
       await fs.mkdir(targetRoot, { recursive: true })
       await fs.symlink(path.join(repoPath, 'tree'), path.join(targetRoot, 'tree'))
-      await addConfigValue('copy.include', 'tree', repoPath)
-      const capture = createOutputCapture(repoPath)
+      await addConfigValue(workspace, 'copy.include', 'tree')
+      const capture = createOutputCapture()
 
-      await replayCopyHook(targetRoot, capture.context)
+      await replayCopyHook(workspace, targetRoot, capture.output)
 
       const targetTree = path.join(targetRoot, 'tree')
       expect((await fs.lstat(targetTree)).isSymbolicLink()).toBe(false)
@@ -109,17 +109,17 @@ describe('copy files hook delete-target-first replacement', () => {
 
 describe('copy files hook verbatim symlink behavior', () => {
   it('replaces a directory symlink verbatim on replay without mutating its shared target', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const sharedCache = path.join(rootPath, 'shared-cache')
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(sharedCache, 'cached.txt'), 'shared\n')
       await fs.symlink(sharedCache, path.join(repoPath, 'cache-link'))
       await fs.mkdir(targetRoot, { recursive: true })
-      await addConfigValue('copy.include', 'cache-link', repoPath)
-      const capture = createOutputCapture(repoPath)
+      await addConfigValue(workspace, 'copy.include', 'cache-link')
+      const capture = createOutputCapture()
 
-      await replayCopyHook(targetRoot, capture.context)
-      await replayCopyHook(targetRoot, capture.context)
+      await replayCopyHook(workspace, targetRoot, capture.output)
+      await replayCopyHook(workspace, targetRoot, capture.output)
 
       const targetLink = path.join(targetRoot, 'cache-link')
       expect((await fs.lstat(targetLink)).isSymbolicLink()).toBe(true)
@@ -129,19 +129,19 @@ describe('copy files hook verbatim symlink behavior', () => {
   })
 
   it('counts a directory symlink as a single file on first run and replay', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const sharedCache = path.join(rootPath, 'shared-cache')
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(sharedCache, 'a.txt'), 'a\n')
       await writeTextFile(path.join(sharedCache, 'b.txt'), 'b\n')
       await fs.symlink(sharedCache, path.join(repoPath, 'cache-link'))
       await fs.mkdir(targetRoot, { recursive: true })
-      await addConfigValue('copy.include', 'cache-link', repoPath)
-      const firstCapture = createOutputCapture(repoPath)
-      const secondCapture = createOutputCapture(repoPath)
+      await addConfigValue(workspace, 'copy.include', 'cache-link')
+      const firstCapture = createOutputCapture()
+      const secondCapture = createOutputCapture()
 
-      await replayCopyHook(targetRoot, firstCapture.context)
-      await replayCopyHook(targetRoot, secondCapture.context)
+      await replayCopyHook(workspace, targetRoot, firstCapture.output)
+      await replayCopyHook(workspace, targetRoot, secondCapture.output)
 
       expect(firstCapture.stdout).toBe(`Copying files\nCopied 1 file to ${targetRoot}\n`)
       expect(secondCapture.stdout).toBe(`Copying files\nCopied 1 file to ${targetRoot}\n`)
@@ -149,15 +149,15 @@ describe('copy files hook verbatim symlink behavior', () => {
   })
 
   it('copies a dangling symlink verbatim on first run and replay over existing entries', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await fs.symlink('missing-target', path.join(repoPath, 'dangling'))
       await writeTextFile(path.join(targetRoot, 'dangling', 'stale.txt'), 'stale\n')
-      await addConfigValue('copy.include', 'dangling', repoPath)
-      const capture = createOutputCapture(repoPath)
+      await addConfigValue(workspace, 'copy.include', 'dangling')
+      const capture = createOutputCapture()
 
-      await replayCopyHook(targetRoot, capture.context)
-      await replayCopyHook(targetRoot, capture.context)
+      await replayCopyHook(workspace, targetRoot, capture.output)
+      await replayCopyHook(workspace, targetRoot, capture.output)
 
       const targetLink = path.join(targetRoot, 'dangling')
       expect((await fs.lstat(targetLink)).isSymbolicLink()).toBe(true)
@@ -166,17 +166,17 @@ describe('copy files hook verbatim symlink behavior', () => {
   })
 
   it('copies a cyclic symlink verbatim on first run and replay without hanging', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'tree', 'kept.txt'), 'source\n')
       await fs.symlink('.', path.join(repoPath, 'tree', 'loop'))
       await writeTextFile(path.join(targetRoot, 'tree', 'stale.txt'), 'stale\n')
       await fs.symlink('.', path.join(targetRoot, 'tree', 'loop'))
-      await addConfigValue('copy.include', 'tree', repoPath)
-      const capture = createOutputCapture(repoPath)
+      await addConfigValue(workspace, 'copy.include', 'tree')
+      const capture = createOutputCapture()
 
-      await replayCopyHook(targetRoot, capture.context)
-      await replayCopyHook(targetRoot, capture.context)
+      await replayCopyHook(workspace, targetRoot, capture.output)
+      await replayCopyHook(workspace, targetRoot, capture.output)
 
       await expect(fs.readlink(path.join(targetRoot, 'tree', 'loop'))).resolves.toBe('.')
       await expect(readTextFile(path.join(targetRoot, 'tree', 'kept.txt'))).resolves.toBe('source\n')
@@ -185,14 +185,14 @@ describe('copy files hook verbatim symlink behavior', () => {
   }, 2000)
 
   it('copies relative symlinks literally across different target directory depths', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const targetRoot = path.join(rootPath, 'nested', 'deep', 'target')
       await fs.symlink('../shared-data', path.join(repoPath, 'shared-link'))
       await fs.mkdir(targetRoot, { recursive: true })
-      await addConfigValue('copy.include', 'shared-link', repoPath)
-      const capture = createOutputCapture(repoPath)
+      await addConfigValue(workspace, 'copy.include', 'shared-link')
+      const capture = createOutputCapture()
 
-      await replayCopyHook(targetRoot, capture.context)
+      await replayCopyHook(workspace, targetRoot, capture.output)
 
       await expect(fs.readlink(path.join(targetRoot, 'shared-link'))).resolves.toBe('../shared-data')
     })
@@ -201,17 +201,17 @@ describe('copy files hook verbatim symlink behavior', () => {
 
 describe('copy files hook symlink completion summary counts', () => {
   it('counts regular files and verbatim symlinks in the completion summary', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'tree', 'note.txt'), 'note\n')
       await fs.symlink('note.txt', path.join(repoPath, 'tree', 'note-link'))
       await fs.symlink('missing', path.join(repoPath, 'dangling-link'))
       await fs.mkdir(targetRoot, { recursive: true })
-      await addConfigValue('copy.include', 'tree', repoPath)
-      await addConfigValue('copy.include', 'dangling-link', repoPath)
-      const capture = createOutputCapture(repoPath)
+      await addConfigValue(workspace, 'copy.include', 'tree')
+      await addConfigValue(workspace, 'copy.include', 'dangling-link')
+      const capture = createOutputCapture()
 
-      await replayCopyHook(targetRoot, capture.context)
+      await replayCopyHook(workspace, targetRoot, capture.output)
 
       expect(capture.stdout).toBe(`Copying files\nCopied 3 files to ${targetRoot}\n`)
     })
@@ -219,7 +219,7 @@ describe('copy files hook symlink completion summary counts', () => {
 })
 
 async function setupReplacementFixture(
-  { repoPath, rootPath }: TempRepo,
+  { repoPath, rootPath, workspace }: TempRepo,
   sourceKind: ReplacementEntryKind,
   targetKind: ReplacementEntryKind,
 ) {
@@ -227,10 +227,10 @@ async function setupReplacementFixture(
 
   await createReplacementEntry(repoPath, 'source', sourceKind)
   await createReplacementEntry(targetRoot, 'target', targetKind)
-  await addConfigValue('copy.include', 'item', repoPath)
+  await addConfigValue(workspace, 'copy.include', 'item')
 
   return {
-    capture: createOutputCapture(repoPath),
+    capture: createOutputCapture(),
     targetRoot,
   }
 }

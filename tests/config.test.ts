@@ -33,91 +33,91 @@ describe('repository configuration properties', () => {
   })
 
   it('returns the default worktrees directory when unset', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await expect(getWorktreesDirectory(repoPath)).resolves.toBe('..')
+    await withTempRepo(async ({ workspace }) => {
+      await expect(getWorktreesDirectory(workspace)).resolves.toBe('..')
     })
   })
 })
 
 describe('repository configuration read and write', () => {
   it('fails to read an unset configuration property', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await expect(getConfigValues('worktrees.dir', repoPath)).rejects.toThrow(
+    await withTempRepo(async ({ workspace }) => {
+      await expect(getConfigValues(workspace, 'worktrees.dir')).rejects.toThrow(
         new UserError('configuration property is not set: wth.worktrees.dir'),
       )
     })
   })
 
   it('stores and reads a single-valued configuration property', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await setConfigValue('worktrees.dir', '../trees', repoPath)
+    await withTempRepo(async ({ workspace }) => {
+      await setConfigValue(workspace, 'worktrees.dir', '../trees')
 
-      await expect(getConfigValues('worktrees.dir', repoPath)).resolves.toEqual(['../trees'])
+      await expect(getConfigValues(workspace, 'worktrees.dir')).resolves.toEqual(['../trees'])
     })
   })
 
   it('stores and reads multi-valued configuration properties', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await addConfigValue('reviewers', 'alice', repoPath)
-      await addConfigValue('reviewers', 'bob', repoPath)
+    await withTempRepo(async ({ workspace }) => {
+      await addConfigValue(workspace, 'reviewers', 'alice')
+      await addConfigValue(workspace, 'reviewers', 'bob')
 
-      await expect(getConfigValues('reviewers', repoPath)).resolves.toEqual(['alice', 'bob'])
+      await expect(getConfigValues(workspace, 'reviewers')).resolves.toEqual(['alice', 'bob'])
     })
   })
 
   it('unsets a single-valued configuration property', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await setConfigValue('worktrees.dir', '../trees', repoPath)
-      await removeConfigValue('worktrees.dir', repoPath)
+    await withTempRepo(async ({ workspace }) => {
+      await setConfigValue(workspace, 'worktrees.dir', '../trees')
+      await removeConfigValue(workspace, 'worktrees.dir')
 
-      await expect(getConfigValues('worktrees.dir', repoPath)).rejects.toThrow(
+      await expect(getConfigValues(workspace, 'worktrees.dir')).rejects.toThrow(
         new UserError('configuration property is not set: wth.worktrees.dir'),
       )
     })
   })
 
   it('removes all values for a multi-valued configuration property', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await addConfigValue('reviewers', 'alice', repoPath)
-      await addConfigValue('reviewers', 'bob', repoPath)
-      await removeConfigValue('reviewers', repoPath)
+    await withTempRepo(async ({ workspace }) => {
+      await addConfigValue(workspace, 'reviewers', 'alice')
+      await addConfigValue(workspace, 'reviewers', 'bob')
+      await removeConfigValue(workspace, 'reviewers')
 
-      await expect(getConfigValues('reviewers', repoPath)).rejects.toThrow(
+      await expect(getConfigValues(workspace, 'reviewers')).rejects.toThrow(
         new UserError('configuration property is not set: wth.reviewers'),
       )
     })
   })
 
   it('only removes the requested configuration property', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await setConfigValue('worktrees.dir', '../trees', repoPath)
-      await addConfigValue('reviewers', 'alice', repoPath)
-      await addConfigValue('reviewers', 'bob', repoPath)
-      await removeConfigValue('reviewers', repoPath)
+    await withTempRepo(async ({ workspace }) => {
+      await setConfigValue(workspace, 'worktrees.dir', '../trees')
+      await addConfigValue(workspace, 'reviewers', 'alice')
+      await addConfigValue(workspace, 'reviewers', 'bob')
+      await removeConfigValue(workspace, 'reviewers')
 
-      await expect(getConfigValues('worktrees.dir', repoPath)).resolves.toEqual(['../trees'])
+      await expect(getConfigValues(workspace, 'worktrees.dir')).resolves.toEqual(['../trees'])
     })
   })
 
   it('normalizes configuration keys that already carry the wth prefix', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await setConfigValue('wth.worktrees.dir', '../trees', repoPath)
+    await withTempRepo(async ({ workspace }) => {
+      await setConfigValue(workspace, 'wth.worktrees.dir', '../trees')
 
-      await expect(getConfigValues('worktrees.dir', repoPath)).resolves.toEqual(['../trees'])
+      await expect(getConfigValues(workspace, 'worktrees.dir')).resolves.toEqual(['../trees'])
     })
   })
 
   it('fails to unset a configuration property that is not set', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await expect(removeConfigValue('worktrees.dir', repoPath)).rejects.toThrow(
+    await withTempRepo(async ({ workspace }) => {
+      await expect(removeConfigValue(workspace, 'worktrees.dir')).rejects.toThrow(
         new UserError('configuration property is not set: wth.worktrees.dir'),
       )
     })
   })
 
   it('fails to unset a configuration property with an invalid git key', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await expect(removeConfigValue('invalid_key', repoPath)).rejects.toThrow(
+    await withTempRepo(async ({ workspace }) => {
+      await expect(removeConfigValue(workspace, 'invalid_key')).rejects.toThrow(
         new UserError('error: invalid key: wth.invalid_key'),
       )
     })

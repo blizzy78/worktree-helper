@@ -15,29 +15,29 @@ describe('CLI config command wiring', () => {
   })
 
   it('sets a repository-scoped configuration value through config set', async () => {
-    await withTempRepo(async ({ repoPath }) => {
+    await withTempRepo(async ({ repoPath, workspace }) => {
       const result = await invokeCLI(['config', 'set', 'worktrees.dir', '../trees'], repoPath)
 
       expect(result.exitCode).toBe(0)
-      await expect(getConfigValues('worktrees.dir', repoPath)).resolves.toEqual(['../trees'])
+      await expect(getConfigValues(workspace, 'worktrees.dir')).resolves.toEqual(['../trees'])
     })
   })
 
   it('adds multi-valued configuration entries through config add', async () => {
-    await withTempRepo(async ({ repoPath }) => {
+    await withTempRepo(async ({ repoPath, workspace }) => {
       const firstResult = await invokeCLI(['config', 'add', 'reviewers', 'alice'], repoPath)
       const secondResult = await invokeCLI(['config', 'add', 'reviewers', 'bob'], repoPath)
 
       expect(firstResult.exitCode).toBe(0)
       expect(secondResult.exitCode).toBe(0)
-      await expect(getConfigValues('reviewers', repoPath)).resolves.toEqual(['alice', 'bob'])
+      await expect(getConfigValues(workspace, 'reviewers')).resolves.toEqual(['alice', 'bob'])
     })
   })
 
   it('prints configured values one per line through config get', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await addConfigValue('reviewers', 'alice', repoPath)
-      await addConfigValue('reviewers', 'bob', repoPath)
+    await withTempRepo(async ({ repoPath, workspace }) => {
+      await addConfigValue(workspace, 'reviewers', 'alice')
+      await addConfigValue(workspace, 'reviewers', 'bob')
 
       const result = await invokeCLI(['config', 'get', 'reviewers'], repoPath)
 
@@ -47,13 +47,13 @@ describe('CLI config command wiring', () => {
   })
 
   it('unsets a configured property through config unset', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await setConfigValue('worktrees.dir', '../trees', repoPath)
+    await withTempRepo(async ({ repoPath, workspace }) => {
+      await setConfigValue(workspace, 'worktrees.dir', '../trees')
 
       const result = await invokeCLI(['config', 'unset', 'worktrees.dir'], repoPath)
 
       expect(result.exitCode).toBe(0)
-      await expect(getConfigValues('worktrees.dir', repoPath)).rejects.toThrow(UserError)
+      await expect(getConfigValues(workspace, 'worktrees.dir')).rejects.toThrow(UserError)
     })
   })
 

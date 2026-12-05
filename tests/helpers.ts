@@ -1,9 +1,11 @@
+import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { promisify } from 'node:util'
 
 import { runCLI } from '../src/cli.js'
-import { runGit } from '../src/git.js'
-import type { CommandContext, OutputWriter } from '../src/types.js'
+import { type RepositoryWorkspace, resolveRepositoryWorkspace } from '../src/git.js'
+import type { CommandContext, OutputStreams, OutputWriter } from '../src/types.js'
 import { createWorktree } from '../src/worktrees.js'
 
 interface CLIResult {
@@ -14,6 +16,7 @@ interface CLIResult {
 
 interface OutputCapture {
   readonly context: CommandContext
+  readonly output: OutputStreams
   readonly stderr: string
   readonly stdout: string
 }
@@ -21,6 +24,7 @@ interface OutputCapture {
 export interface TempRepo {
   readonly repoPath: string
   readonly rootPath: string
+  readonly workspace: RepositoryWorkspace
 }
 
 export async function withTempRepo<T>(callback: (repo: TempRepo) => Promise<T>) {
@@ -33,7 +37,9 @@ export async function withTempRepo<T>(callback: (repo: TempRepo) => Promise<T>) 
     await git(['config', 'user.email', 'tester@example.com'], repoPath)
     await commitFile(repoPath, 'README.md', 'initial\n', 'init')
 
-    return await callback({ repoPath, rootPath } satisfies TempRepo)
+    const workspace = await resolveRepositoryWorkspace(repoPath)
+
+    return await callback({ repoPath, rootPath, workspace } satisfies TempRepo)
   })
 }
 
@@ -77,14 +83,19 @@ export function createOutputCapture(cwd?: string) {
     },
   } satisfies OutputWriter
 
-  const context = {
-    cwd,
+  const output = {
     stderr: stderrWriter,
     stdout: stdoutWriter,
+  } satisfies OutputStreams
+
+  const context = {
+    ...output,
+    cwd,
   } satisfies CommandContext
 
   return {
     context,
+    output,
     get stderr() {
       return stderr
     },
@@ -99,18 +110,18 @@ export async function branchExists(branch: string, cwd: string) {
 }
 
 export async function gitExitCode(args: string[], cwd: string) {
-  const result = await runGit(args, { allowFailure: true, cwd })
+  const result = await runTestGit(args, cwd)
   return result.exitCode
 }
 
-export async function setupOverwrittenMergeHistory(repoPath: string, laterCommits: number) {
-  const featurePath = await createWorktree('feature', { cwd: repoPath })
+export async function setupOverwrittenMergeHistory(workspace: RepositoryWorkspace, laterCommits: number) {
+  const featurePath = await createWorktree(workspace, 'feature')
   await commitFile(featurePath, 'feature.txt', 'feature\n', 'feature')
-  await commitFile(repoPath, 'feature.txt', 'feature\n', 'copied')
-  await commitFile(repoPath, 'feature.txt', 'rewrite\n', 'rewrite')
+  await commitFile(workspace.rootPath, 'feature.txt', 'feature\n', 'copied')
+  await commitFile(workspace.rootPath, 'feature.txt', 'rewrite\n', 'rewrite')
 
   for (let index = 1; index <= laterCommits; index += 1) {
-    await commitFile(repoPath, `later-${index}.txt`, `${index}\n`, `later-${index}`)
+    await commitFile(workspace.rootPath, `later-${index}.txt`, `${index}\n`, `later-${index}`)
   }
 
   return featurePath
@@ -123,8 +134,30 @@ export async function commitFile(repoPath: string, relativePath: string, content
 }
 
 export async function git(args: string[], cwd: string) {
-  const result = await runGit(args, { cwd })
+  const result = await runTestGit(args, cwd)
+
+  if (result.exitCode !== 0) {
+    throw new Error(result.stderr.trim() || result.stdout.trim() || `git ${args.join(' ')} failed`)
+  }
+
   return result.stdout.trim()
+}
+
+const execFileAsync = promisify(execFile)
+
+async function runTestGit(args: string[], cwd: string) {
+  try {
+    const { stderr, stdout } = await execFileAsync('git', args, { cwd, encoding: 'utf8' })
+    return { exitCode: 0, stderr, stdout }
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && typeof error.code === 'number') {
+      const stderr = 'stderr' in error && typeof error.stderr === 'string' ? error.stderr : ''
+      const stdout = 'stdout' in error && typeof error.stdout === 'string' ? error.stdout : ''
+      return { exitCode: error.code, stderr, stdout }
+    }
+
+    throw error
+  }
 }
 
 export async function writeTextFile(filePath: string, content: string) {

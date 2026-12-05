@@ -4,25 +4,16 @@ import path from 'node:path'
 import { getWorktreesDirectory } from './config.js'
 import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
-import {
-  ensureBranchNameIsValid,
-  ensureLocalBranchExists,
-  ensureRevisionExists,
-  getCurrentWorktreeRoot,
-  localBranchExists,
-  runGit,
-} from './git.js'
+import type { RepositoryWorkspace } from './git.js'
 import { runWorktreeCreatedHooks } from './hooks.js'
-import { ensureDisjointRoots, isSameOrNestedPath } from './paths.js'
-import type { CommandContext, WorktreeInfo } from './types.js'
+import type { OutputStreams, WorktreeInfo } from './types.js'
 
-interface CreateWorktreeOptions extends CommandContext {
+interface CreateWorktreeOptions extends OutputStreams {
   dir?: string
   from?: string
 }
 
 interface RemoveWorktreeOptions {
-  cwd?: string
   deleteBranch?: boolean
   force?: boolean
 }
@@ -32,20 +23,23 @@ export interface RemoveWorktreeResult {
   path: string
 }
 
-export async function createWorktree(branch: string, options: CreateWorktreeOptions = {}) {
-  const { cwd, dir, from } = options
+export async function createWorktree(
+  workspace: RepositoryWorkspace,
+  branch: string,
+  options: CreateWorktreeOptions = {},
+) {
+  const { dir, from, stderr, stdout } = options
 
-  await ensureBranchNameIsValid(branch, cwd)
-  await ensureBranchDoesNotExist(branch, cwd)
+  await ensureBranchNameIsValid(workspace, branch)
+  await ensureBranchDoesNotExist(workspace, branch)
 
   if (from !== undefined) {
-    await ensureRevisionExists(from, cwd)
+    await ensureRevisionExists(workspace, from)
   }
 
-  const rootPath = await getCurrentWorktreeRoot(cwd)
-  const targetPath = await resolveWorktreePath(rootPath, branch, dir, cwd)
+  const targetPath = await resolveWorktreePath(workspace, branch, dir)
 
-  await ensureDisjointRoots(rootPath, targetPath)
+  await workspace.ensureDisjointTarget(targetPath)
   await ensureTargetPathDoesNotExist(targetPath)
   await fs.mkdir(path.dirname(targetPath), { recursive: true })
 
@@ -55,21 +49,24 @@ export async function createWorktree(branch: string, options: CreateWorktreeOpti
     args.push(from)
   }
 
-  await runGit(args, { cwd })
+  await workspace.runGit(args)
 
-  await runWorktreeCreatedHooks(targetPath, options)
+  await runWorktreeCreatedHooks(workspace, targetPath, { stderr, stdout })
 
   return targetPath
 }
 
-export async function removeWorktree(branch: string, options: RemoveWorktreeOptions = {}) {
-  const cwd = options.cwd
+export async function removeWorktree(
+  workspace: RepositoryWorkspace,
+  branch: string,
+  options: RemoveWorktreeOptions = {},
+) {
   const force = options.force ?? false
   const shouldDeleteBranch = options.deleteBranch ?? false
 
-  await ensureLocalBranchExists(branch, cwd)
+  await ensureLocalBranchExists(workspace, branch)
 
-  const worktrees = await listWorktrees(cwd)
+  const worktrees = await listWorktrees(workspace)
   const target = worktrees.find((worktree) => worktree.branch === branch)
 
   if (!target) {
@@ -82,12 +79,7 @@ export async function removeWorktree(branch: string, options: RemoveWorktreeOpti
     throw new UserError('cannot remove the main worktree')
   }
 
-  const effectiveCWD = cwd ?? process.cwd()
-  const [cwdPath, targetPath] = await Promise.all([fs.realpath(effectiveCWD), fs.realpath(target.path)])
-
-  if (isSameOrNestedPath(cwdPath, targetPath)) {
-    throw new UserError(`current working directory is inside worktree: ${target.path}`)
-  }
+  await workspace.ensureCWDOutside(target.path)
 
   const args = ['worktree', 'remove']
 
@@ -97,10 +89,10 @@ export async function removeWorktree(branch: string, options: RemoveWorktreeOpti
 
   args.push(target.path)
 
-  await runGit(args, { cwd })
+  await workspace.runGit(args)
 
   if (shouldDeleteBranch) {
-    await deleteBranch(branch, force, cwd)
+    await deleteBranch(workspace, branch, force)
   }
 
   return {
@@ -109,8 +101,8 @@ export async function removeWorktree(branch: string, options: RemoveWorktreeOpti
   } satisfies RemoveWorktreeResult
 }
 
-export async function listWorktrees(cwd?: string) {
-  const result = await runGit(['worktree', 'list', '--porcelain', '-z'], { cwd })
+export async function listWorktrees(workspace: RepositoryWorkspace) {
+  const result = await workspace.runGit(['worktree', 'list', '--porcelain', '-z'])
   return parseWorktreeList(result.stdout)
 }
 
@@ -135,20 +127,54 @@ export function formatWorktreeList(worktrees: WorktreeInfo[]) {
   )
 }
 
-async function ensureBranchDoesNotExist(branch: string, cwd?: string) {
-  if (await localBranchExists(branch, cwd)) {
+async function ensureBranchNameIsValid(workspace: RepositoryWorkspace, branch: string) {
+  const result = await workspace.runGit(['check-ref-format', '--branch', branch], {
+    allowFailure: true,
+  })
+
+  if (result.exitCode !== 0) {
+    throw new UserError(`invalid branch name: ${branch}`)
+  }
+}
+
+async function ensureBranchDoesNotExist(workspace: RepositoryWorkspace, branch: string) {
+  if (await localBranchExists(workspace, branch)) {
     throw new UserError(`local branch already exists: ${branch}`)
   }
 }
 
-async function resolveWorktreePath(rootPath: string, branch: string, dir?: string, cwd?: string) {
+async function ensureRevisionExists(workspace: RepositoryWorkspace, revision: string) {
+  const result = await workspace.runGit(['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], {
+    allowFailure: true,
+  })
+
+  if (result.exitCode !== 0) {
+    throw new UserError(`source branch point does not exist: ${revision}`)
+  }
+}
+
+async function ensureLocalBranchExists(workspace: RepositoryWorkspace, branch: string) {
+  if (!(await localBranchExists(workspace, branch))) {
+    throw new UserError(`local branch does not exist: ${branch}`)
+  }
+}
+
+async function localBranchExists(workspace: RepositoryWorkspace, branch: string) {
+  const result = await workspace.runGit(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], {
+    allowFailure: true,
+  })
+
+  return result.exitCode === 0
+}
+
+async function resolveWorktreePath(workspace: RepositoryWorkspace, branch: string, dir?: string) {
   if (dir !== undefined) {
-    return path.resolve(rootPath, dir)
+    return path.resolve(workspace.rootPath, dir)
   }
 
-  const configuredDirectory = await getWorktreesDirectory(cwd)
+  const configuredDirectory = await getWorktreesDirectory(workspace)
 
-  return path.resolve(rootPath, configuredDirectory, branch)
+  return path.resolve(workspace.rootPath, configuredDirectory, branch)
 }
 
 async function ensureTargetPathDoesNotExist(targetPath: string) {
@@ -169,8 +195,8 @@ function isENOENTError(error: unknown) {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
 
-async function deleteBranch(branch: string, force: boolean, cwd?: string) {
-  await runGit(['branch', force ? '-D' : '-d', branch], { cwd })
+async function deleteBranch(workspace: RepositoryWorkspace, branch: string, force: boolean) {
+  await workspace.runGit(['branch', force ? '-D' : '-d', branch])
 }
 
 function parseWorktreeList(output: string) {

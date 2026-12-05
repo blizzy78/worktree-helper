@@ -11,7 +11,7 @@ export function describeCopySourceTests(suiteName: string, runCopy: (repo: TempR
     it('copies matched files', async () => {
       await withTempRepo(async (repo) => {
         await writeTextFile(path.join(repo.repoPath, 'notes.local'), 'local\n')
-        await addConfigValue('copy.include', 'notes.local', repo.repoPath)
+        await addConfigValue(repo.workspace, 'copy.include', 'notes.local')
 
         const targetRoot = await runCopy(repo)
 
@@ -22,7 +22,7 @@ export function describeCopySourceTests(suiteName: string, runCopy: (repo: TempR
     it('copies matched directories', async () => {
       await withTempRepo(async (repo) => {
         await writeTextFile(path.join(repo.repoPath, 'cache', 'data', 'one.txt'), 'cached\n')
-        await addConfigValue('copy.include', 'cache', repo.repoPath)
+        await addConfigValue(repo.workspace, 'copy.include', 'cache')
 
         const targetRoot = await runCopy(repo)
 
@@ -36,7 +36,7 @@ export function describeCopySourceTests(suiteName: string, runCopy: (repo: TempR
       await withTempRepo(async (repo) => {
         await writeTextFile(path.join(repo.repoPath, 'notes.local'), 'local\n')
         await fs.symlink('notes.local', path.join(repo.repoPath, 'local-link'))
-        await addConfigValue('copy.include', 'local-link', repo.repoPath)
+        await addConfigValue(repo.workspace, 'copy.include', 'local-link')
 
         const targetRoot = await runCopy(repo)
 
@@ -50,7 +50,7 @@ export function describeCopySourceTests(suiteName: string, runCopy: (repo: TempR
       await withTempRepo(async (repo) => {
         await fs.mkdir(path.join(repo.repoPath, 'cache'), { recursive: true })
         await fs.symlink('cache', path.join(repo.repoPath, 'linked-cache'))
-        await addConfigValue('copy.include', 'linked-cache', repo.repoPath)
+        await addConfigValue(repo.workspace, 'copy.include', 'linked-cache')
 
         const targetRoot = await runCopy(repo)
 
@@ -67,8 +67,8 @@ function describeCopyExclusionTests(runCopy: (repo: TempRepo) => Promise<string>
     await withTempRepo(async (repo) => {
       await writeTextFile(path.join(repo.repoPath, 'temp', 'public.txt'), 'public\n')
       await writeTextFile(path.join(repo.repoPath, 'temp', 'private.txt'), 'private\n')
-      await addConfigValue('copy.include', 'temp/*', repo.repoPath)
-      await addConfigValue('copy.exclude', 'temp/private.txt', repo.repoPath)
+      await addConfigValue(repo.workspace, 'copy.include', 'temp/*')
+      await addConfigValue(repo.workspace, 'copy.exclude', 'temp/private.txt')
 
       const targetRoot = await runCopy(repo)
 
@@ -81,8 +81,8 @@ function describeCopyExclusionTests(runCopy: (repo: TempRepo) => Promise<string>
     await withTempRepo(async (repo) => {
       await writeTextFile(path.join(repo.repoPath, 'temp', 'public.txt'), 'public\n')
       await writeTextFile(path.join(repo.repoPath, 'temp', 'private.txt'), 'private\n')
-      await addConfigValue('copy.include', 'temp', repo.repoPath)
-      await addConfigValue('copy.exclude', 'temp/private.txt', repo.repoPath)
+      await addConfigValue(repo.workspace, 'copy.include', 'temp')
+      await addConfigValue(repo.workspace, 'copy.exclude', 'temp/private.txt')
 
       const targetRoot = await runCopy(repo)
 
@@ -95,8 +95,8 @@ function describeCopyExclusionTests(runCopy: (repo: TempRepo) => Promise<string>
     await withTempRepo(async (repo) => {
       await writeTextFile(path.join(repo.repoPath, 'temp', 'app', 'index.js'), 'app\n')
       await writeTextFile(path.join(repo.repoPath, 'temp', 'app', 'node_modules', 'pkg', 'index.js'), 'pkg\n')
-      await addConfigValue('copy.include', 'temp', repo.repoPath)
-      await addConfigValue('copy.exclude', '**/node_modules', repo.repoPath)
+      await addConfigValue(repo.workspace, 'copy.include', 'temp')
+      await addConfigValue(repo.workspace, 'copy.exclude', '**/node_modules')
 
       const targetRoot = await runCopy(repo)
 
@@ -109,8 +109,8 @@ function describeCopyExclusionTests(runCopy: (repo: TempRepo) => Promise<string>
     await withTempRepo(async (repo) => {
       await writeTextFile(path.join(repo.repoPath, 'temp', 'public.txt'), 'public\n')
       await writeTextFile(path.join(repo.repoPath, 'temp', 'secret', 'token.txt'), 'token\n')
-      await addConfigValue('copy.include', 'temp', repo.repoPath)
-      await addConfigValue('copy.exclude', 'temp/secret/', repo.repoPath)
+      await addConfigValue(repo.workspace, 'copy.include', 'temp')
+      await addConfigValue(repo.workspace, 'copy.exclude', 'temp/secret/')
 
       const targetRoot = await runCopy(repo)
 

@@ -83,10 +83,10 @@ describe('CLI new command hook output and validation', () => {
   })
 
   it('prints copy files hook summary before post-create hooks and created worktree output on new', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
-      await addConfigValue('copy.include', 'notes.local', repoPath)
-      await addConfigValue('hook.post-create', 'echo post-create-done', repoPath)
+      await addConfigValue(workspace, 'copy.include', 'notes.local')
+      await addConfigValue(workspace, 'hook.post-create', 'echo post-create-done')
       const expectedPath = path.join(rootPath, 'topic')
 
       const result = await invokeCLI(['new', 'topic'], repoPath)
@@ -99,9 +99,9 @@ describe('CLI new command hook output and validation', () => {
   })
 
   it('omits copy files hook output on new when only copy.exclude is configured', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
-      await addConfigValue('copy.exclude', '*.local', repoPath)
+      await addConfigValue(workspace, 'copy.exclude', '*.local')
       const expectedPath = path.join(rootPath, 'topic')
 
       const result = await invokeCLI(['new', 'topic'], repoPath)
@@ -114,8 +114,8 @@ describe('CLI new command hook output and validation', () => {
 
 describe('CLI ls and rm command wiring', () => {
   it('outputs repository worktree branches for ls', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await createWorktree('alpha', { cwd: repoPath })
+    await withTempRepo(async ({ repoPath, workspace }) => {
+      await createWorktree(workspace, 'alpha')
 
       const result = await invokeCLI(['ls'], repoPath)
 
@@ -126,8 +126,8 @@ describe('CLI ls and rm command wiring', () => {
   })
 
   it('formats rm output when keeping the branch', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      await createWorktree('alpha', { cwd: repoPath })
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
+      await createWorktree(workspace, 'alpha')
 
       const result = await invokeCLI(['rm', 'alpha'], repoPath)
 
@@ -137,8 +137,8 @@ describe('CLI ls and rm command wiring', () => {
   })
 
   it('formats rm output when deleting the branch with -B', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      await createWorktree('beta', { cwd: repoPath })
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
+      await createWorktree(workspace, 'beta')
 
       const result = await invokeCLI(['rm', '-B', 'beta'], repoPath)
 
@@ -148,8 +148,8 @@ describe('CLI ls and rm command wiring', () => {
   })
 
   it('forwards -B on rm to delete the branch', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      await createWorktree('beta', { cwd: repoPath })
+    await withTempRepo(async ({ repoPath, workspace }) => {
+      await createWorktree(workspace, 'beta')
 
       const result = await invokeCLI(['rm', '-B', 'beta'], repoPath)
 
@@ -159,8 +159,8 @@ describe('CLI ls and rm command wiring', () => {
   })
 
   it('forwards --force on rm to remove a dirty worktree', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      const alphaPath = await createWorktree('alpha', { cwd: repoPath })
+    await withTempRepo(async ({ repoPath, workspace }) => {
+      const alphaPath = await createWorktree(workspace, 'alpha')
       await writeTextFile(path.join(alphaPath, 'dirty.txt'), 'dirty\n')
 
       const result = await invokeCLI(['rm', '--force', 'alpha'], repoPath)
