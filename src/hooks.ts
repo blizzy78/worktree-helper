@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import picomatch from 'picomatch'
 
-import { getCopyExcludePatterns, getCopyIncludePatterns, getPostCreateHooks } from './config.js'
+import { readRepositoryConfig, type RepositoryConfig } from './config.js'
 import { UserError } from './errors.js'
 import type { CommandRuntime, RepositoryWorkspace } from './runtime.js'
 
@@ -41,35 +41,33 @@ export async function runWorktreeCreatedHooks(
   runtime: CommandRuntime,
   targetPath: string,
 ) {
-  await runConfiguredCopy(workspace, runtime, targetPath)
-  await runConfiguredPostCreateHooks(workspace, runtime, targetPath)
+  const config = await readRepositoryConfig(workspace)
+
+  await runConfiguredCopy(workspace, runtime, targetPath, config)
+  await runConfiguredPostCreateHooks(runtime, targetPath, config.postCreateHooks)
 }
 
-export async function replayPostCreateHook(
-  workspace: RepositoryWorkspace,
-  runtime: CommandRuntime,
-  directory: string,
-) {
+export async function replayPostCreateHook(workspace: RepositoryWorkspace, runtime: CommandRuntime, directory: string) {
   const targetPath = await resolveReplayDirectory(directory, runtime.cwd)
+  const config = await readRepositoryConfig(workspace)
 
-  await runConfiguredPostCreateHooks(workspace, runtime, targetPath, 'No post-create hooks configured')
+  await runConfiguredPostCreateHooks(runtime, targetPath, config.postCreateHooks, 'No post-create hooks configured')
 }
 
 export async function replayCopyHook(workspace: RepositoryWorkspace, runtime: CommandRuntime, directory: string) {
   const targetPath = await resolveReplayDirectory(directory, runtime.cwd)
   await workspace.ensureDisjointTarget(targetPath)
+  const config = await readRepositoryConfig(workspace)
 
-  await runConfiguredCopy(workspace, runtime, targetPath)
+  await runConfiguredCopy(workspace, runtime, targetPath, config)
 }
 
 async function runConfiguredPostCreateHooks(
-  workspace: RepositoryWorkspace,
   runtime: CommandRuntime,
   targetPath: string,
+  commands: string[],
   emptyMessage?: string,
 ) {
-  const commands = await getPostCreateHooks(workspace)
-
   if (commands.length === 0) {
     if (emptyMessage) {
       runtime.stdout.write(`${emptyMessage}\n`)
@@ -89,11 +87,13 @@ async function runConfiguredPostCreateHooks(
   }
 }
 
-async function runConfiguredCopy(workspace: RepositoryWorkspace, runtime: CommandRuntime, targetRoot: string) {
-  const [includePatterns, excludePatterns] = await Promise.all([
-    getCopyIncludePatterns(workspace),
-    getCopyExcludePatterns(workspace),
-  ])
+async function runConfiguredCopy(
+  workspace: RepositoryWorkspace,
+  runtime: CommandRuntime,
+  targetRoot: string,
+  config: RepositoryConfig,
+) {
+  const { copyExcludePatterns: excludePatterns, copyIncludePatterns: includePatterns } = config
 
   if (includePatterns.length === 0) {
     return

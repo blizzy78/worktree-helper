@@ -121,11 +121,7 @@ function configureConfigCommands(
   repositoryIndependentCommands.add(propsCommand)
 }
 
-function configureWorktreeCommands(
-  program: Command,
-  runtime: CommandRuntime,
-  getWorkspace: () => RepositoryWorkspace,
-) {
+function configureWorktreeCommands(program: Command, runtime: CommandRuntime, getWorkspace: () => RepositoryWorkspace) {
   const runHookCommand = program.command('run-hook').description('Run a named hook on demand')
 
   runHookCommand

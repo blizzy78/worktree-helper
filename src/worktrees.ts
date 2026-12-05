@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
-import { getWorktreesDirectory } from './config.js'
+import { readRepositoryConfig } from './config.js'
 import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
 import { runWorktreeCreatedHooks } from './hooks.js'
@@ -183,9 +183,9 @@ async function resolveWorktreePath(workspace: RepositoryWorkspace, branch: strin
     return path.resolve(workspace.rootPath, dir)
   }
 
-  const configuredDirectory = await getWorktreesDirectory(workspace)
+  const { worktreesDirectory } = await readRepositoryConfig(workspace)
 
-  return path.resolve(workspace.rootPath, configuredDirectory, branch)
+  return path.resolve(workspace.rootPath, worktreesDirectory, branch)
 }
 
 async function ensureTargetPathDoesNotExist(targetPath: string) {

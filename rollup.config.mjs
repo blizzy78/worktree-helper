@@ -9,27 +9,27 @@ import { defineConfig } from 'rollup'
 const externalModules = new Set([...builtinModules, ...builtinModules.map((moduleName) => `node:${moduleName}`)])
 
 export default defineConfig({
-	input: 'src/main.ts',
-	output: {
-		banner: '#!/usr/bin/env node',
-		file: 'dist/worktree-helper.js',
-		format: 'esm',
-		sourcemap: false,
-	},
-	external(id) {
-		return externalModules.has(id)
-	},
-	plugins: [
-		nodeResolve({
-			preferBuiltins: true,
-		}),
-		commonjs(),
-		json(),
-		typescript({
-			compilerOptions: {
-				outDir: './dist',
-			},
-			tsconfig: './tsconfig.json',
-		}),
-	],
+  input: 'src/main.ts',
+  output: {
+    banner: '#!/usr/bin/env node',
+    file: 'dist/worktree-helper.js',
+    format: 'esm',
+    sourcemap: false,
+  },
+  external(id) {
+    return externalModules.has(id)
+  },
+  plugins: [
+    nodeResolve({
+      preferBuiltins: true,
+    }),
+    commonjs(),
+    json(),
+    typescript({
+      compilerOptions: {
+        outDir: './dist',
+      },
+      tsconfig: './tsconfig.json',
+    }),
+  ],
 })

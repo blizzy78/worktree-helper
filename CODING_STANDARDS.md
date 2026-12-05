@@ -23,6 +23,7 @@
 ## Testing
 
 - Test observable business behavior of the current contract; skip tautological tests, trivial helpers, library behavior, and assertions that hypothetical inputs or machinery are absent. Test-support helpers may have their own tests.
+- Test recognized inputs and explicit rejections; skip tests checking that unrecognized inputs (config keys, extra fields) are ignored.
 - Keep mocks faithful to real return shapes; a mock may omit irrelevant side effects while staying within the real function's contract.
 - Name each test after one observable behavior using domain terms or the exact returned shape, omitting input sources and literal threshold values.
 - Give each test one reason to fail and keep its name scoped to what its assertions prove.

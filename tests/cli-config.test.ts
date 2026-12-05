@@ -65,4 +65,15 @@ describe('CLI config command wiring', () => {
       expect(result.stderr).toContain('configuration property is not set: wth.reviewers')
     })
   })
+
+  it('rejects adding a recognized single-valued property through config add', async () => {
+    await withTempRepo(async ({ repoPath }) => {
+      const result = await invokeCLI(['config', 'add', 'worktrees.dir', '../trees'], repoPath)
+
+      expect(result.exitCode).toBe(1)
+      expect(result.stderr).toContain(
+        'configuration property is single-valued; use config set instead: wth.worktrees.dir',
+      )
+    })
+  })
 })

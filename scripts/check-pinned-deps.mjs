@@ -5,8 +5,7 @@ import path from 'node:path'
 const exactVersionPattern = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 
 const packageJSONPath =
-  process.argv[2] ??
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json')
+  process.argv[2] ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json')
 
 const rawPackageJSON = JSON.parse(readFileSync(packageJSONPath, 'utf8'))
 

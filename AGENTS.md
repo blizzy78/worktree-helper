@@ -1,6 +1,6 @@
 # worktree-helper
 
-Run `pnpm --silent lint && pnpm --silent build` directly and read the full output; it is already minimal.
+Run `pnpm --silent lint && pnpm --silent build` directly and read the full output; it is already minimal. Run tests with `CI=1` and `--reporter=dot` (`CI=1 pnpm --silent test --reporter=dot`).
 
 ## Agent skills
 

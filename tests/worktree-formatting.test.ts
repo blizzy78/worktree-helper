@@ -36,6 +36,10 @@ describe('core helpers worktree formatting', () => {
     expect(output.split(/\s{2,}/u)[2]).toBe('bare')
   })
 
+  it('returns an empty string when formatting an empty worktree list', () => {
+    expect(formatWorktreeList([])).toBe('')
+  })
+
   it('aligns columns when only some worktree entries have flags', () => {
     const output = formatWorktreeList([
       createWorktreeInfo({ branch: 'main', head: '1111111', path: '/tmp/repo' }),

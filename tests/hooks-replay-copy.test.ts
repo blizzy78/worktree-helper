@@ -4,6 +4,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { addConfigValue } from '../src/config.js'
+import { UserError } from '../src/errors.js'
 import { replayCopyHook } from '../src/hooks.js'
 import { createTestRuntime, pathExists, readTextFile, withTempRepo, writeTextFile } from './helpers.js'
 
@@ -36,6 +37,19 @@ describe('copy hook replay execution', () => {
       await replayCopyHook(workspace, runtime, targetLink)
 
       await expect(readTextFile(path.join(targetDir, 'notes.local'))).resolves.toBe('local\n')
+    })
+  })
+
+  it('fails fast with UserError when duplicate single-valued config entries exist', async () => {
+    await withTempRepo(async ({ rootPath, runtime, workspace }) => {
+      const targetDir = path.join(rootPath, 'target')
+      await fs.mkdir(targetDir, { recursive: true })
+      await workspace.runGit(['config', '--local', '--add', 'wth.worktrees.dir', '../trees-a'])
+      await workspace.runGit(['config', '--local', '--add', 'wth.worktrees.dir', '../trees-b'])
+
+      await expect(replayCopyHook(workspace, runtime, targetDir)).rejects.toThrow(
+        new UserError('configuration property is single-valued and has multiple entries: wth.worktrees.dir'),
+      )
     })
   })
 })

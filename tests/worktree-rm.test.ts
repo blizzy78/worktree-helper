@@ -6,15 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { UserError } from '../src/errors.js'
 import type { CommandRuntime, RepositoryWorkspace } from '../src/runtime.js'
 import { createWorktree, listWorktrees, removeWorktree, type RemoveWorktreeResult } from '../src/worktrees.js'
-import {
-  branchExists,
-  commitFile,
-  createTestRuntime,
-  git,
-  pathExists,
-  withTempRepo,
-  writeTextFile,
-} from './helpers.js'
+import { branchExists, commitFile, createTestRuntime, git, pathExists, withTempRepo, writeTextFile } from './helpers.js'
 
 describe('worktree removal behavior', () => {
   it('reports that the branch was kept by default', async () => {

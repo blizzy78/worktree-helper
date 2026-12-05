@@ -88,6 +88,17 @@ describe('worktree creation explicit directory behavior', () => {
       await expect(pathExists(targetDir)).resolves.toBe(true)
     })
   })
+
+  it('fails with UserError when duplicate worktrees.dir entries exist even with an explicit dir override', async () => {
+    await withTempRepo(async ({ runtime, workspace }) => {
+      await workspace.runGit(['config', '--local', '--add', 'wth.worktrees.dir', '../trees-a'])
+      await workspace.runGit(['config', '--local', '--add', 'wth.worktrees.dir', '../trees-b'])
+
+      await expect(createWorktree(workspace, runtime, 'alpha', { dir: '../override-dir' })).rejects.toThrow(
+        new UserError('configuration property is single-valued and has multiple entries: wth.worktrees.dir'),
+      )
+    })
+  })
 })
 
 describe('worktree creation target non-existence guard', () => {

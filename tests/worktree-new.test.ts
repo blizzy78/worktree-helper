@@ -7,15 +7,7 @@ import { addConfigValue, setConfigValue } from '../src/config.js'
 import { UserError } from '../src/errors.js'
 import { resolveRepositoryWorkspace } from '../src/runtime.js'
 import { createWorktree } from '../src/worktrees.js'
-import {
-  commitFile,
-  createTestRuntime,
-  git,
-  pathExists,
-  readTextFile,
-  withTempRepo,
-  writeTextFile,
-} from './helpers.js'
+import { commitFile, createTestRuntime, git, pathExists, readTextFile, withTempRepo, writeTextFile } from './helpers.js'
 
 describe('worktree creation basics', () => {
   it('returns the new worktree path', async () => {
