@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
-import type { RepositoryWorkspace } from './git.js'
+import type { RepositoryWorkspace } from './runtime.js'
 import { withTempDirectory } from './temp-paths.js'
 
 const COLOR_RESET = '\u001B[0m'

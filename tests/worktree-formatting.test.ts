@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { WorktreeInfo } from '../src/types.js'
-import { formatWorktreeList } from '../src/worktrees.js'
+import { formatWorktreeList, type WorktreeInfo } from '../src/worktrees.js'
 
 describe('core helpers worktree formatting', () => {
   it('aligns branch and path columns for worktree entries', () => {

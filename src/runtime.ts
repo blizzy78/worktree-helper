@@ -3,7 +3,16 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 
 import { UserError } from './errors.js'
-import type { CommandContext } from './types.js'
+
+interface OutputWriter {
+  write(chunk: string): unknown
+}
+
+interface CommandRuntimeOptions {
+  cwd?: string
+  stderr?: OutputWriter
+  stdout?: OutputWriter
+}
 
 interface CommandResult {
   exitCode: number
@@ -16,22 +25,57 @@ interface RunGitOptions {
   env?: NodeJS.ProcessEnv
 }
 
-interface RunShellCommandOptions extends CommandContext {
+interface RunCommandOptions {
+  cwd: string
   env?: NodeJS.ProcessEnv
-  mirrorOutput?: boolean
+  stderr?: OutputWriter
+  stdout?: OutputWriter
+}
+
+export interface CommandRuntime {
+  readonly cwd: string
+  ensureCWDOutside(worktreePath: string): Promise<void>
+  runBash(command: string, cwd: string): Promise<CommandResult>
+  readonly stderr: OutputWriter
+  readonly stdout: OutputWriter
 }
 
 export interface RepositoryWorkspace {
-  readonly cwd: string
-  ensureCWDOutside(worktreePath: string): Promise<void>
   ensureDisjointTarget(targetPath: string): Promise<void>
   readonly rootPath: string
   runGit(args: string[], options?: RunGitOptions): Promise<CommandResult>
 }
 
-export async function resolveRepositoryWorkspace(cwd?: string): Promise<RepositoryWorkspace> {
-  const effectiveCWD = cwd ?? process.cwd()
-  const result = await runGitInCWD(['rev-parse', '--show-toplevel'], effectiveCWD, { allowFailure: true })
+export function createCommandRuntime(options: CommandRuntimeOptions = {}): CommandRuntime {
+  const cwd = options.cwd ?? process.cwd()
+  const stderr = options.stderr ?? process.stderr
+  const stdout = options.stdout ?? process.stdout
+
+  return {
+    cwd,
+    ensureCWDOutside: async (worktreePath) => {
+      const [resolvedCWD, resolvedWorktreePath] = await Promise.all([
+        resolveCanonicalPath(cwd),
+        resolveCanonicalPath(worktreePath),
+      ])
+
+      if (isSameOrNestedPath(resolvedCWD, resolvedWorktreePath)) {
+        throw new UserError(`current working directory is inside worktree: ${worktreePath}`)
+      }
+    },
+    runBash: async (command, targetCWD) =>
+      await runCommand('bash', ['-lc', command], {
+        cwd: targetCWD,
+        stderr,
+        stdout,
+      }),
+    stderr,
+    stdout,
+  }
+}
+
+export async function resolveRepositoryWorkspace(cwd: string): Promise<RepositoryWorkspace> {
+  const result = await runGitInDirectory(['rev-parse', '--show-toplevel'], cwd, { allowFailure: true })
 
   if (result.exitCode !== 0) {
     throw new UserError('current working directory is not inside a git repository')
@@ -40,17 +84,6 @@ export async function resolveRepositoryWorkspace(cwd?: string): Promise<Reposito
   const rootPath = result.stdout.trim()
 
   return {
-    cwd: effectiveCWD,
-    ensureCWDOutside: async (worktreePath) => {
-      const [resolvedCWD, resolvedWorktreePath] = await Promise.all([
-        resolveCanonicalPath(effectiveCWD),
-        resolveCanonicalPath(worktreePath),
-      ])
-
-      if (isSameOrNestedPath(resolvedCWD, resolvedWorktreePath)) {
-        throw new UserError(`current working directory is inside worktree: ${worktreePath}`)
-      }
-    },
     ensureDisjointTarget: async (targetPath) => {
       const [resolvedRootPath, resolvedTargetPath] = await Promise.all([
         resolveCanonicalPath(rootPath),
@@ -65,21 +98,11 @@ export async function resolveRepositoryWorkspace(cwd?: string): Promise<Reposito
       }
     },
     rootPath,
-    runGit: async (args, options) => await runGitInCWD(args, effectiveCWD, options),
+    runGit: async (args, options) => await runGitInDirectory(args, rootPath, options),
   }
 }
 
-export async function runBashCommand(command: string, options: RunShellCommandOptions = {}) {
-  return await runCommand('bash', ['-lc', command], {
-    cwd: options.cwd,
-    env: options.env,
-    mirrorOutput: options.mirrorOutput,
-    stderr: options.stderr,
-    stdout: options.stdout,
-  })
-}
-
-async function runGitInCWD(args: string[], cwd: string, options: RunGitOptions = {}) {
+async function runGitInDirectory(args: string[], cwd: string, options: RunGitOptions = {}) {
   const result = await runCommand('git', args, { cwd, env: options.env })
 
   if (!options.allowFailure && result.exitCode !== 0) {
@@ -99,10 +122,7 @@ function formatGitError(args: string[], result: CommandResult) {
   return `git ${args.join(' ')} failed with exit code ${result.exitCode}`
 }
 
-async function runCommand(command: string, args: string[], options: RunShellCommandOptions = {}) {
-  const stdoutWriter = options.stdout ?? process.stdout
-  const stderrWriter = options.stderr ?? process.stderr
-
+async function runCommand(command: string, args: string[], options: RunCommandOptions) {
   const child = spawn(command, args, {
     cwd: options.cwd,
     env: options.env,
@@ -117,18 +137,12 @@ async function runCommand(command: string, args: string[], options: RunShellComm
 
   child.stdout.on('data', (chunk: string) => {
     stdout += chunk
-
-    if (options.mirrorOutput) {
-      stdoutWriter.write(chunk)
-    }
+    options.stdout?.write(chunk)
   })
 
   child.stderr.on('data', (chunk: string) => {
     stderr += chunk
-
-    if (options.mirrorOutput) {
-      stderrWriter.write(chunk)
-    }
+    options.stderr?.write(chunk)
   })
 
   const exitCode = await new Promise<number>((resolve, reject) => {

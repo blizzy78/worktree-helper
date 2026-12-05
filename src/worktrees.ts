@@ -4,11 +4,10 @@ import path from 'node:path'
 import { getWorktreesDirectory } from './config.js'
 import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
-import type { RepositoryWorkspace } from './git.js'
 import { runWorktreeCreatedHooks } from './hooks.js'
-import type { OutputStreams, WorktreeInfo } from './types.js'
+import type { CommandRuntime, RepositoryWorkspace } from './runtime.js'
 
-interface CreateWorktreeOptions extends OutputStreams {
+interface CreateWorktreeOptions {
   dir?: string
   from?: string
 }
@@ -18,6 +17,16 @@ interface RemoveWorktreeOptions {
   force?: boolean
 }
 
+export interface WorktreeInfo {
+  bare: boolean
+  branch: string | null
+  detached: boolean
+  head: string | null
+  locked: boolean
+  path: string
+  prunable: boolean
+}
+
 export interface RemoveWorktreeResult {
   branchDeleted: boolean
   path: string
@@ -25,10 +34,11 @@ export interface RemoveWorktreeResult {
 
 export async function createWorktree(
   workspace: RepositoryWorkspace,
+  runtime: CommandRuntime,
   branch: string,
   options: CreateWorktreeOptions = {},
 ) {
-  const { dir, from, stderr, stdout } = options
+  const { dir, from } = options
 
   await ensureBranchNameIsValid(workspace, branch)
   await ensureBranchDoesNotExist(workspace, branch)
@@ -51,13 +61,14 @@ export async function createWorktree(
 
   await workspace.runGit(args)
 
-  await runWorktreeCreatedHooks(workspace, targetPath, { stderr, stdout })
+  await runWorktreeCreatedHooks(workspace, runtime, targetPath)
 
   return targetPath
 }
 
 export async function removeWorktree(
   workspace: RepositoryWorkspace,
+  runtime: CommandRuntime,
   branch: string,
   options: RemoveWorktreeOptions = {},
 ) {
@@ -79,7 +90,7 @@ export async function removeWorktree(
     throw new UserError('cannot remove the main worktree')
   }
 
-  await workspace.ensureCWDOutside(target.path)
+  await runtime.ensureCWDOutside(target.path)
 
   const args = ['worktree', 'remove']
 

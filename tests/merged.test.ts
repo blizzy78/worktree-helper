@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import { UserError } from '../src/errors.js'
-import { type RepositoryWorkspace, resolveRepositoryWorkspace } from '../src/git.js'
+import { type CommandRuntime, type RepositoryWorkspace, resolveRepositoryWorkspace } from '../src/runtime.js'
 import { getMergedBranchStatuses, type MergedBranchStatus } from '../src/merged.js'
 import { createWorktree } from '../src/worktrees.js'
 import { commitFile, git, gitExitCode, setupOverwrittenMergeHistory, withTempRepo } from './helpers.js'
 
 describe('merge classification branch selection', () => {
   it('classifies merge status across local branches', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
-      const featurePath = await createWorktree(workspace, 'feature')
+    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
+      const featurePath = await createWorktree(workspace, runtime, 'feature')
       await commitFile(featurePath, 'feature.txt', 'feature\n', 'feature')
       await git(['branch', 'untouched'], repoPath)
       await git(['merge', '--no-ff', 'feature', '-m', 'merge-feature'], repoPath)
@@ -25,8 +25,8 @@ describe('merge classification branch selection', () => {
   })
 
   it('limits merge classification to the requested local branches', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
-      const featurePath = await createWorktree(workspace, 'feature')
+    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
+      const featurePath = await createWorktree(workspace, runtime, 'feature')
       await commitFile(featurePath, 'feature.txt', 'feature\n', 'feature')
       await git(['switch', '-c', 'copied'], repoPath)
       await commitFile(repoPath, 'feature.txt', 'feature\n', 'copied')
@@ -61,8 +61,8 @@ describe('merge classification branch selection', () => {
   })
 
   it('computes the comparison base per target branch', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
-      const featurePath = await createWorktree(workspace, 'feature')
+    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
+      const featurePath = await createWorktree(workspace, runtime, 'feature')
       await commitFile(featurePath, 'one.txt', 'first\n', 'first')
       await git(['branch', 'derived', 'feature'], repoPath)
       await commitFile(featurePath, 'two.txt', 'second\n', 'second')
@@ -83,9 +83,9 @@ describe('merge classification branch selection', () => {
   })
 
   it('prefers the deeper fork-point base when the target branch was reset', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
+    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
       await commitFile(repoPath, 'base.txt', 'base\n', 'base')
-      const featurePath = await createWorktree(workspace, 'feature')
+      const featurePath = await createWorktree(workspace, runtime, 'feature')
       await commitFile(featurePath, 'feature.txt', 'feature\n', 'feature')
       await git(['reset', '--hard', 'HEAD~1'], repoPath)
       await commitFile(repoPath, 'feature.txt', 'feature\n', 'apply-feature')
@@ -100,8 +100,8 @@ describe('merge classification branch selection', () => {
 
 describe('merge classification search limits', () => {
   it('reports a bounded partial-or-none result when an older merge falls outside the default search window', async () => {
-    await withTempRepo(async ({ workspace }) => {
-      const featurePath = await setupOverwrittenMergeHistory(workspace, 51)
+    await withTempRepo(async ({ runtime, workspace }) => {
+      const featurePath = await setupOverwrittenMergeHistory(workspace, runtime, 51)
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
 
       const statuses = await getMergedBranchStatuses(featureWorkspace, ['main'])
@@ -113,8 +113,8 @@ describe('merge classification search limits', () => {
   })
 
   it('overrides the merge classification search limit when given a higher integer', async () => {
-    await withTempRepo(async ({ workspace }) => {
-      const featurePath = await setupOverwrittenMergeHistory(workspace, 51)
+    await withTempRepo(async ({ runtime, workspace }) => {
+      const featurePath = await setupOverwrittenMergeHistory(workspace, runtime, 51)
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
 
       const statuses = await getMergedBranchStatuses(featureWorkspace, ['main'], 53)
@@ -124,8 +124,8 @@ describe('merge classification search limits', () => {
   })
 
   it('removes the merge classification search limit when unlimited', async () => {
-    await withTempRepo(async ({ workspace }) => {
-      const featurePath = await setupOverwrittenMergeHistory(workspace, 51)
+    await withTempRepo(async ({ runtime, workspace }) => {
+      const featurePath = await setupOverwrittenMergeHistory(workspace, runtime, 51)
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
 
       const statuses = await getMergedBranchStatuses(featureWorkspace, ['main'], 'all')
@@ -139,8 +139,8 @@ describe('merge classification search limits', () => {
 
 describe('merge classification exact and changed merges', () => {
   it('reports merged-with-changes when the branch was merged with conflict resolution', async () => {
-    await withTempRepo(async ({ workspace }) => {
-      const featurePath = await setupConflictResolvedMerge(workspace)
+    await withTempRepo(async ({ runtime, workspace }) => {
+      const featurePath = await setupConflictResolvedMerge(workspace, runtime)
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
 
       const statuses = await getMergedBranchStatuses(featureWorkspace, ['main'])
@@ -152,8 +152,8 @@ describe('merge classification exact and changed merges', () => {
   })
 
   it('reports exact when merged code was later overwritten on the same path', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
-      const featurePath = await createWorktree(workspace, 'feature')
+    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
+      const featurePath = await createWorktree(workspace, runtime, 'feature')
       await commitFile(featurePath, 'feature.txt', 'feature\n', 'feature')
       await git(['merge', '--no-ff', 'feature', '-m', 'merge-feature'], repoPath)
       await commitFile(repoPath, 'feature.txt', 'rewrite\n', 'rewrite')
@@ -166,8 +166,8 @@ describe('merge classification exact and changed merges', () => {
   })
 
   it('still reports merged-with-changes after later target edits', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
-      const featurePath = await setupConflictResolvedMerge(workspace)
+    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
+      const featurePath = await setupConflictResolvedMerge(workspace, runtime)
       await commitFile(repoPath, 'app.txt', 'later\n', 'later')
 
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
@@ -208,9 +208,9 @@ describe('merge classification validation and edge cases', () => {
   })
 })
 
-async function setupConflictResolvedMerge(workspace: RepositoryWorkspace) {
+async function setupConflictResolvedMerge(workspace: RepositoryWorkspace, runtime: CommandRuntime) {
   await commitFile(workspace.rootPath, 'app.txt', 'shared\n', 'shared')
-  const featurePath = await createWorktree(workspace, 'feature')
+  const featurePath = await createWorktree(workspace, runtime, 'feature')
   await commitFile(featurePath, 'app.txt', 'topic\n', 'topic')
   await commitFile(workspace.rootPath, 'app.txt', 'main\n', 'main')
 

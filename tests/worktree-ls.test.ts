@@ -3,18 +3,17 @@ import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
-import { type RepositoryWorkspace, resolveRepositoryWorkspace } from '../src/git.js'
-import type { WorktreeInfo } from '../src/types.js'
-import { createWorktree, listWorktrees } from '../src/worktrees.js'
+import { type RepositoryWorkspace, resolveRepositoryWorkspace } from '../src/runtime.js'
+import { createWorktree, listWorktrees, type WorktreeInfo } from '../src/worktrees.js'
 import { git, withTempDir, withTempRepo } from './helpers.js'
 
 type WorktreeEntry = Pick<WorktreeInfo, 'branch' | 'path'>
 
 describe('worktree listing', () => {
   it('lists all worktrees for the repository', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
-      await createWorktree(workspace, 'alpha')
-      await createWorktree(workspace, 'beta')
+    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
+      await createWorktree(workspace, runtime, 'alpha')
+      await createWorktree(workspace, runtime, 'beta')
 
       const worktrees = await listWorktrees(workspace)
 
@@ -45,8 +44,8 @@ describe('worktree listing', () => {
   })
 
   it('marks locked worktrees', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
-      const alphaPath = await createWorktree(workspace, 'alpha')
+    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
+      const alphaPath = await createWorktree(workspace, runtime, 'alpha')
       await git(['worktree', 'lock', alphaPath], repoPath)
 
       const worktrees = await listWorktrees(workspace)
@@ -57,8 +56,8 @@ describe('worktree listing', () => {
   })
 
   it('marks prunable worktrees when the worktree directory is missing', async () => {
-    await withTempRepo(async ({ workspace }) => {
-      const alphaPath = await createWorktree(workspace, 'alpha')
+    await withTempRepo(async ({ runtime, workspace }) => {
+      const alphaPath = await createWorktree(workspace, runtime, 'alpha')
       await fs.rm(alphaPath, { force: true, recursive: true })
 
       const worktrees = await listWorktrees(workspace)

@@ -1,6 +1,6 @@
 import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
-import type { RepositoryWorkspace } from './git.js'
+import type { RepositoryWorkspace } from './runtime.js'
 
 const DEFAULT_WORKTREES_DIR = '..'
 

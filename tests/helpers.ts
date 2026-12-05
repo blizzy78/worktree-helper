@@ -4,8 +4,12 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 
 import { runCLI } from '../src/cli.js'
-import { type RepositoryWorkspace, resolveRepositoryWorkspace } from '../src/git.js'
-import type { CommandContext, OutputStreams, OutputWriter } from '../src/types.js'
+import {
+  type CommandRuntime,
+  createCommandRuntime,
+  type RepositoryWorkspace,
+  resolveRepositoryWorkspace,
+} from '../src/runtime.js'
 import { createWorktree } from '../src/worktrees.js'
 
 interface CLIResult {
@@ -14,16 +18,21 @@ interface CLIResult {
   stdout: string
 }
 
-interface OutputCapture {
-  readonly context: CommandContext
-  readonly output: OutputStreams
+interface CapturedOutput {
   readonly stderr: string
   readonly stdout: string
 }
 
+interface TestRuntime {
+  readonly output: CapturedOutput
+  readonly runtime: CommandRuntime
+}
+
 interface TempRepo {
+  readonly output: CapturedOutput
   readonly repoPath: string
   readonly rootPath: string
+  readonly runtime: CommandRuntime
   readonly workspace: RepositoryWorkspace
 }
 
@@ -38,8 +47,9 @@ export async function withTempRepo<T>(callback: (repo: TempRepo) => Promise<T>) 
     await commitFile(repoPath, 'README.md', 'initial\n', 'init')
 
     const workspace = await resolveRepositoryWorkspace(repoPath)
+    const testRuntime = createTestRuntime(repoPath)
 
-    return await callback({ repoPath, rootPath, workspace } satisfies TempRepo)
+    return await callback({ ...testRuntime, repoPath, rootPath, workspace } satisfies TempRepo)
   })
 }
 
@@ -56,53 +66,46 @@ export async function withTempDir<T>(callback: (rootPath: string) => Promise<T>)
   }
 }
 
-export async function invokeCLI(argv: string[], cwd?: string) {
-  const capture = createOutputCapture(cwd)
-  const exitCode = await runCLI(argv, capture.context)
+export async function invokeCLI(argv: string[], cwd: string) {
+  const { output, runtime } = createTestRuntime(cwd)
+  const exitCode = await runCLI(argv, runtime)
 
   return {
     exitCode,
-    stderr: capture.stderr,
-    stdout: capture.stdout,
+    stderr: output.stderr,
+    stdout: output.stdout,
   } satisfies CLIResult
 }
 
-export function createOutputCapture(cwd?: string) {
+export function createTestRuntime(cwd: string) {
   let stdout = ''
   let stderr = ''
 
-  const stdoutWriter = {
-    write(chunk: string) {
-      stdout += chunk
-    },
-  } satisfies OutputWriter
-
-  const stderrWriter = {
-    write(chunk: string) {
-      stderr += chunk
-    },
-  } satisfies OutputWriter
-
-  const output = {
-    stderr: stderrWriter,
-    stdout: stdoutWriter,
-  } satisfies OutputStreams
-
-  const context = {
-    ...output,
+  const runtime = createCommandRuntime({
     cwd,
-  } satisfies CommandContext
+    stderr: {
+      write(chunk) {
+        stderr += chunk
+      },
+    },
+    stdout: {
+      write(chunk) {
+        stdout += chunk
+      },
+    },
+  })
 
   return {
-    context,
-    output,
-    get stderr() {
-      return stderr
+    output: {
+      get stderr() {
+        return stderr
+      },
+      get stdout() {
+        return stdout
+      },
     },
-    get stdout() {
-      return stdout
-    },
-  } satisfies OutputCapture
+    runtime,
+  } satisfies TestRuntime
 }
 
 export async function branchExists(branch: string, cwd: string) {
@@ -114,8 +117,12 @@ export async function gitExitCode(args: string[], cwd: string) {
   return result.exitCode
 }
 
-export async function setupOverwrittenMergeHistory(workspace: RepositoryWorkspace, laterCommits: number) {
-  const featurePath = await createWorktree(workspace, 'feature')
+export async function setupOverwrittenMergeHistory(
+  workspace: RepositoryWorkspace,
+  runtime: CommandRuntime,
+  laterCommits: number,
+) {
+  const featurePath = await createWorktree(workspace, runtime, 'feature')
   await commitFile(featurePath, 'feature.txt', 'feature\n', 'feature')
   await commitFile(workspace.rootPath, 'feature.txt', 'feature\n', 'copied')
   await commitFile(workspace.rootPath, 'feature.txt', 'rewrite\n', 'rewrite')
