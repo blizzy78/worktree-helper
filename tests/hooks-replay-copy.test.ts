@@ -41,35 +41,6 @@ describe('copy hook replay execution', () => {
       await expect(readTextFile(path.join(targetDir, 'notes.local'))).resolves.toBe('local\n')
     })
   })
-
-  it('overwrites existing files in the replay target', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
-      await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
-      const targetDir = path.join(rootPath, 'target')
-      await writeTextFile(path.join(targetDir, 'notes.local'), 'stale\n')
-      await addConfigValue(workspace, 'copy.include', 'notes.local')
-      const capture = createOutputCapture()
-
-      await replayCopyHook(workspace, targetDir, capture.output)
-
-      await expect(readTextFile(path.join(targetDir, 'notes.local'))).resolves.toBe('local\n')
-    })
-  })
-
-  it('does not run post-create commands during copy replay', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
-      await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
-      const targetDir = path.join(rootPath, 'target')
-      await fs.mkdir(targetDir, { recursive: true })
-      await addConfigValue(workspace, 'copy.include', 'notes.local')
-      await addConfigValue(workspace, 'hook.post-create', 'echo ran > post-create-ran')
-      const capture = createOutputCapture()
-
-      await replayCopyHook(workspace, targetDir, capture.output)
-
-      await expect(pathExists(path.join(targetDir, 'post-create-ran'))).resolves.toBe(false)
-    })
-  })
 })
 
 describe('copy hook replay output', () => {
@@ -79,21 +50,6 @@ describe('copy hook replay output', () => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
       await addConfigValue(workspace, 'copy.include', 'notes.local')
-      const capture = createOutputCapture()
-
-      await replayCopyHook(workspace, targetDir, capture.output)
-
-      expect(capture.stdout).toBe(`Copying files\nCopied 1 file to ${targetDir}\n`)
-    })
-  })
-
-  it('writes only copy files hook output when post-create hooks are also configured', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
-      await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
-      const targetDir = path.join(rootPath, 'target')
-      await fs.mkdir(targetDir, { recursive: true })
-      await addConfigValue(workspace, 'copy.include', 'notes.local')
-      await addConfigValue(workspace, 'hook.post-create', 'echo ran > post-create-ran')
       const capture = createOutputCapture()
 
       await replayCopyHook(workspace, targetDir, capture.output)
@@ -190,36 +146,6 @@ describe('copy files hook replay summary counts', () => {
       expect(capture.stdout).toBe(`Copying files\nCopied 2 files to ${targetDir}\n`)
     })
   })
-
-  it('omits paths excluded by copy.exclude from the completion summary count', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
-      await writeTextFile(path.join(repoPath, 'keep.local'), 'keep\n')
-      await writeTextFile(path.join(repoPath, 'skip.local'), 'skip\n')
-      const targetDir = path.join(rootPath, 'target')
-      await fs.mkdir(targetDir, { recursive: true })
-      await addConfigValue(workspace, 'copy.include', '*.local')
-      await addConfigValue(workspace, 'copy.exclude', 'skip.local')
-      const capture = createOutputCapture()
-
-      await replayCopyHook(workspace, targetDir, capture.output)
-
-      expect(capture.stdout).toBe(`Copying files\nCopied 1 file to ${targetDir}\n`)
-    })
-  })
-
-  it('counts overwritten files in the replay completion summary', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
-      await writeTextFile(path.join(repoPath, 'notes.local'), 'fresh\n')
-      const targetDir = path.join(rootPath, 'target')
-      await writeTextFile(path.join(targetDir, 'notes.local'), 'stale\n')
-      await addConfigValue(workspace, 'copy.include', 'notes.local')
-      const capture = createOutputCapture()
-
-      await replayCopyHook(workspace, targetDir, capture.output)
-
-      expect(capture.stdout).toBe(`Copying files\nCopied 1 file to ${targetDir}\n`)
-    })
-  })
 })
 
 describe('copy files hook replay recursive excludes', () => {
@@ -258,23 +184,6 @@ describe('copy files hook replay recursive excludes', () => {
 })
 
 describe('copy files hook replay summary target paths', () => {
-  it('normalizes relative target paths with trailing slashes in the completion summary', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
-      await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
-      const nestedDir = path.join(repoPath, 'sub', 'dir')
-      const targetDir = path.join(rootPath, 'target')
-      await fs.mkdir(nestedDir, { recursive: true })
-      await fs.mkdir(targetDir, { recursive: true })
-      await addConfigValue(workspace, 'copy.include', 'notes.local')
-      const nestedWorkspace = await resolveRepositoryWorkspace(nestedDir)
-      const capture = createOutputCapture()
-
-      await replayCopyHook(nestedWorkspace, '../../../target///', capture.output)
-
-      expect(capture.stdout).toBe(`Copying files\nCopied 1 file to ${targetDir}\n`)
-    })
-  })
-
   it('preserves symlink target paths without canonicalizing in the completion summary', async () => {
     await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')

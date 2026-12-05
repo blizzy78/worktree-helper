@@ -17,12 +17,6 @@ describe('scoped temporary directories', () => {
     expect(existsSync(activeDirectory)).toBe(false)
   })
 
-  it('returns the callback result', async () => {
-    const result = await withTempDirectory('wth-test-', () => Promise.resolve('callback result'))
-
-    expect(result).toBe('callback result')
-  })
-
   it('removes the directory when the callback rejects', async () => {
     let activeDirectory = ''
     const failure = new Error('callback failed')

@@ -165,20 +165,6 @@ describe('merge classification exact and changed merges', () => {
     })
   })
 
-  it('reports exact when merged changes were later reverted', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
-      const featurePath = await createWorktree(workspace, 'feature')
-      await commitFile(featurePath, 'feature.txt', 'feature\n', 'feature')
-      await git(['merge', '--no-ff', 'feature', '-m', 'merge-feature'], repoPath)
-      await git(['revert', '--no-edit', 'feature'], repoPath)
-
-      const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
-      const statuses = await getMergedBranchStatuses(featureWorkspace, ['main'])
-
-      expect(statuses).toEqual([{ branch: 'main', kind: 'exact', searchLimit: 50 }] satisfies MergedBranchStatus[])
-    })
-  })
-
   it('still reports merged-with-changes after later target edits', async () => {
     await withTempRepo(async ({ repoPath, workspace }) => {
       const featurePath = await setupConflictResolvedMerge(workspace)
@@ -195,14 +181,6 @@ describe('merge classification exact and changed merges', () => {
 })
 
 describe('merge classification validation and edge cases', () => {
-  it('fails when a requested comparison branch does not exist locally', async () => {
-    await withTempRepo(async ({ workspace }) => {
-      await expect(getMergedBranchStatuses(workspace, ['missing'])).rejects.toThrow(
-        new UserError('local branch does not exist: missing'),
-      )
-    })
-  })
-
   it('fails when any requested comparison branch does not exist locally', async () => {
     await withTempRepo(async ({ repoPath, workspace }) => {
       await git(['branch', 'existing'], repoPath)

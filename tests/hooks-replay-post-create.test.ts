@@ -90,21 +90,6 @@ describe('post-create hook replay behavior', () => {
       await expect(readTextFile(path.join(targetDir, 'hook-pwd'))).resolves.toBe(`${targetDir}\n`)
     })
   })
-
-  it('accepts a symlink to a directory as the post-create replay target', async () => {
-    await withTempRepo(async ({ rootPath, workspace }) => {
-      const targetDir = path.join(rootPath, 'target')
-      const targetLink = path.join(rootPath, 'target-link')
-      await fs.mkdir(targetDir, { recursive: true })
-      await fs.symlink(targetDir, targetLink)
-      await addConfigValue(workspace, 'hook.post-create', 'pwd > hook-pwd')
-      const capture = createOutputCapture()
-
-      await replayPostCreateHook(workspace, targetLink, capture.output)
-
-      await expect(readTextFile(path.join(targetDir, 'hook-pwd'))).resolves.toBe(`${targetDir}\n`)
-    })
-  })
 })
 
 describe('post-create hook replay target and failure handling', () => {

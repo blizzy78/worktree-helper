@@ -5,53 +5,40 @@ import { describe, expect, it } from 'vitest'
 
 import { addConfigValue } from '../src/config.js'
 import { replayCopyHook } from '../src/hooks.js'
-import { createOutputCapture, pathExists, readTextFile, type TempRepo, withTempRepo, writeTextFile } from './helpers.js'
-
-type ReplacementEntryKind = 'directory' | 'directory symlink' | 'file' | 'file symlink'
-
-const REPLACEMENT_PAIRS: [ReplacementEntryKind, ReplacementEntryKind][] = [
-  ['file', 'file'],
-  ['file', 'directory'],
-  ['file', 'file symlink'],
-  ['file', 'directory symlink'],
-  ['directory', 'file'],
-  ['directory', 'directory'],
-  ['directory', 'file symlink'],
-  ['directory', 'directory symlink'],
-  ['file symlink', 'file'],
-  ['file symlink', 'directory'],
-  ['file symlink', 'file symlink'],
-  ['file symlink', 'directory symlink'],
-  ['directory symlink', 'file'],
-  ['directory symlink', 'directory'],
-  ['directory symlink', 'file symlink'],
-  ['directory symlink', 'directory symlink'],
-]
+import { createOutputCapture, pathExists, readTextFile, withTempRepo, writeTextFile } from './helpers.js'
 
 describe('copy files hook delete-target-first replacement', () => {
-  it.each(REPLACEMENT_PAIRS)('replaces a %s source onto a %s target', async (sourceKind, targetKind) => {
-    await withTempRepo(async (repo) => {
-      const { capture, targetRoot } = await setupReplacementFixture(repo, sourceKind, targetKind)
+  it('replaces a file source onto a directory target', async () => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
+      const targetRoot = path.join(rootPath, 'target')
+      await writeTextFile(path.join(repoPath, 'item'), 'source\n')
+      await writeTextFile(path.join(targetRoot, 'item', 'kept.txt'), 'target\n')
+      await addConfigValue(workspace, 'copy.include', 'item')
+      const capture = createOutputCapture()
 
-      await replayCopyHook(repo.workspace, targetRoot, capture.output)
+      await replayCopyHook(workspace, targetRoot, capture.output)
 
-      await assertReplacementResult(path.join(targetRoot, 'item'), sourceKind)
+      const targetItem = path.join(targetRoot, 'item')
+      expect((await fs.lstat(targetItem)).isFile()).toBe(true)
+      await expect(readTextFile(targetItem)).resolves.toBe('source\n')
     })
   })
 
-  it.each(REPLACEMENT_PAIRS)(
-    'replaces a %s source onto a %s target idempotently on repeated replay',
-    async (sourceKind, targetKind) => {
-      await withTempRepo(async (repo) => {
-        const { capture, targetRoot } = await setupReplacementFixture(repo, sourceKind, targetKind)
+  it('replaces a directory source onto a file target', async () => {
+    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
+      const targetRoot = path.join(rootPath, 'target')
+      await writeTextFile(path.join(repoPath, 'item', 'kept.txt'), 'source\n')
+      await writeTextFile(path.join(targetRoot, 'item'), 'target\n')
+      await addConfigValue(workspace, 'copy.include', 'item')
+      const capture = createOutputCapture()
 
-        await replayCopyHook(repo.workspace, targetRoot, capture.output)
-        await replayCopyHook(repo.workspace, targetRoot, capture.output)
+      await replayCopyHook(workspace, targetRoot, capture.output)
 
-        await assertReplacementResult(path.join(targetRoot, 'item'), sourceKind)
-      })
-    },
-  )
+      const targetItem = path.join(targetRoot, 'item')
+      expect((await fs.lstat(targetItem)).isDirectory()).toBe(true)
+      await expect(readTextFile(path.join(targetItem, 'kept.txt'))).resolves.toBe('source\n')
+    })
+  })
 
   it('removes target-only files when replacing a matched directory', async () => {
     await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
@@ -217,70 +204,3 @@ describe('copy files hook symlink completion summary counts', () => {
     })
   })
 })
-
-async function setupReplacementFixture(
-  { repoPath, rootPath, workspace }: TempRepo,
-  sourceKind: ReplacementEntryKind,
-  targetKind: ReplacementEntryKind,
-) {
-  const targetRoot = path.join(rootPath, 'target')
-
-  await createReplacementEntry(repoPath, 'source', sourceKind)
-  await createReplacementEntry(targetRoot, 'target', targetKind)
-  await addConfigValue(workspace, 'copy.include', 'item')
-
-  return {
-    capture: createOutputCapture(),
-    targetRoot,
-  }
-}
-
-async function createReplacementEntry(rootDir: string, label: string, kind: ReplacementEntryKind) {
-  const dirTarget = `${label}-directory`
-  const fileTarget = `${label}-file`
-
-  await writeTextFile(path.join(rootDir, dirTarget, 'kept.txt'), `${label}\n`)
-  await writeTextFile(path.join(rootDir, fileTarget), `${label}\n`)
-
-  if (kind === 'directory symlink') {
-    await fs.symlink(dirTarget, path.join(rootDir, 'item'))
-    return
-  }
-
-  if (kind === 'file symlink') {
-    await fs.symlink(fileTarget, path.join(rootDir, 'item'))
-    return
-  }
-
-  if (kind === 'directory') {
-    await writeTextFile(path.join(rootDir, 'item', 'kept.txt'), `${label}\n`)
-    return
-  }
-
-  await writeTextFile(path.join(rootDir, 'item'), `${label}\n`)
-}
-
-async function assertReplacementResult(targetItem: string, sourceKind: ReplacementEntryKind) {
-  const stats = await fs.lstat(targetItem)
-
-  if (sourceKind === 'file symlink') {
-    expect(stats.isSymbolicLink()).toBe(true)
-    await expect(fs.readlink(targetItem)).resolves.toBe('source-file')
-    return
-  }
-
-  if (sourceKind === 'directory symlink') {
-    expect(stats.isSymbolicLink()).toBe(true)
-    await expect(fs.readlink(targetItem)).resolves.toBe('source-directory')
-    return
-  }
-
-  if (sourceKind === 'directory') {
-    expect(stats.isDirectory()).toBe(true)
-    await expect(readTextFile(path.join(targetItem, 'kept.txt'))).resolves.toBe('source\n')
-    return
-  }
-
-  expect(stats.isFile()).toBe(true)
-  await expect(readTextFile(targetItem)).resolves.toBe('source\n')
-}

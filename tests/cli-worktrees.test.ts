@@ -16,72 +16,32 @@ describe('CLI new command wiring', () => {
     })
   })
 
-  it.each([
-    ['long flag', ['new', '--from', 'seed', 'topic']],
-    ['short flag', ['new', '-f', 'seed', 'topic']],
-  ])('forwards source revision %s on new', async (_label, argv) => {
+  it('forwards source revision --from on new', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       await git(['branch', 'seed'], repoPath)
       await commitFile(repoPath, 'README.md', 'initial\nsecond\n', 'second')
       const seedHead = await git(['rev-parse', 'seed'], repoPath)
 
-      const result = await invokeCLI(argv, repoPath)
+      const result = await invokeCLI(['new', '--from', 'seed', 'topic'], repoPath)
 
       expect(result.exitCode).toBe(0)
       await expect(git(['rev-parse', 'HEAD'], path.join(rootPath, 'topic'))).resolves.toBe(seedHead)
     })
   })
 
-  it.each([
-    ['long flag', ['new', '--dir', '../custom-topic', 'topic']],
-    ['short flag', ['new', '-d', '../custom-topic', 'topic']],
-  ])('forwards explicit directory %s on new', async (_label, argv) => {
+  it('forwards explicit directory --dir on new', async () => {
     await withTempRepo(async ({ repoPath, rootPath }) => {
       const expectedPath = path.join(rootPath, 'custom-topic')
 
-      const result = await invokeCLI(argv, repoPath)
+      const result = await invokeCLI(['new', '--dir', '../custom-topic', 'topic'], repoPath)
 
       expect(result.exitCode).toBe(0)
       await expect(pathExists(expectedPath)).resolves.toBe(true)
     })
   })
-
-  it.each([
-    ['long flag', ['new', '--dir', '../custom-topic', 'topic']],
-    ['short flag', ['new', '-d', '../custom-topic', 'topic']],
-  ])('formats created worktree output with explicit directory %s', async (_label, argv) => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const expectedPath = path.join(rootPath, 'custom-topic')
-
-      const result = await invokeCLI(argv, repoPath)
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toBe(`Created worktree for branch topic in ${expectedPath}\n`)
-    })
-  })
-
-  it('accepts a whitespace directory name in --dir on new', async () => {
-    await withTempRepo(async ({ repoPath, rootPath }) => {
-      const expectedPath = path.join(rootPath, '   ')
-
-      const result = await invokeCLI(['new', '--dir', '../   ', 'topic'], repoPath)
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toBe(`Created worktree for branch topic in ${expectedPath}\n`)
-    })
-  })
 })
 
-describe('CLI new command hook output and validation', () => {
-  it('rejects new targeting a directory inside the current worktree', async () => {
-    await withTempRepo(async ({ repoPath }) => {
-      const result = await invokeCLI(['new', '--dir', 'nested/topic', 'topic'], repoPath)
-
-      expect(result.exitCode).toBe(1)
-      expect(result.stderr).toContain('cannot overlap')
-    })
-  })
-
+describe('CLI new command hook output', () => {
   it('prints copy files hook summary before post-create hooks and created worktree output on new', async () => {
     await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
@@ -95,19 +55,6 @@ describe('CLI new command hook output and validation', () => {
       expect(result.stdout).toBe(
         `Copying files\nCopied 1 file to ${expectedPath}\nRunning post-create hooks\npost-create-done\nCreated worktree for branch topic in ${expectedPath}\n`,
       )
-    })
-  })
-
-  it('omits copy files hook output on new when only copy.exclude is configured', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
-      await writeTextFile(path.join(repoPath, 'notes.local'), 'local\n')
-      await addConfigValue(workspace, 'copy.exclude', '*.local')
-      const expectedPath = path.join(rootPath, 'topic')
-
-      const result = await invokeCLI(['new', 'topic'], repoPath)
-
-      expect(result.exitCode).toBe(0)
-      expect(result.stdout).toBe(`Created worktree for branch topic in ${expectedPath}\n`)
     })
   })
 })

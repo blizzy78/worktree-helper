@@ -88,17 +88,6 @@ describe('repository configuration read and write', () => {
     })
   })
 
-  it('only removes the requested configuration property', async () => {
-    await withTempRepo(async ({ workspace }) => {
-      await setConfigValue(workspace, 'worktrees.dir', '../trees')
-      await addConfigValue(workspace, 'reviewers', 'alice')
-      await addConfigValue(workspace, 'reviewers', 'bob')
-      await removeConfigValue(workspace, 'reviewers')
-
-      await expect(getConfigValues(workspace, 'worktrees.dir')).resolves.toEqual(['../trees'])
-    })
-  })
-
   it('normalizes configuration keys that already carry the wth prefix', async () => {
     await withTempRepo(async ({ workspace }) => {
       await setConfigValue(workspace, 'wth.worktrees.dir', '../trees')

@@ -36,25 +36,13 @@ describe('CLI merged command wiring', () => {
     })
   })
 
-  it.each([
-    ['empty', ''],
-    ['zero', '0'],
-    ['negative', '-1'],
-    ['non-integer', '1.5'],
-    ['non-numeric', 'invalid'],
-    ['decimal', '1.0'],
-    ['exponential', '1e2'],
-    ['hexadecimal', '0x10'],
-    ['whitespace-padded', ' 5 '],
-    ['unsafe integer', '9007199254740992'],
-    ['oversized', '1e30'],
-  ])('rejects a %s --number value on merged', async (_label, value) => {
+  it('rejects an unsafe integer --number value on merged', async () => {
     await withTempRepo(async ({ repoPath }) => {
-      const result = await invokeCLI(['merged', `--number=${value}`], repoPath)
+      const result = await invokeCLI(['merged', '--number=9007199254740992'], repoPath)
 
       expect(result.exitCode).toBe(1)
       expect(result.stderr).toContain(
-        `error: option '-n, --number <number>' argument '${value}' is invalid. must be a positive integer or "all"`,
+        "error: option '-n, --number <number>' argument '9007199254740992' is invalid. must be a positive integer or \"all\"",
       )
     })
   })

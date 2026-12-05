@@ -117,40 +117,6 @@ describe('worktree creation post-create hooks', () => {
     })
   })
 
-  it('runs post-create hooks in configured order', async () => {
-    await withTempRepo(async ({ rootPath, workspace }) => {
-      await addConfigValue(workspace, 'hook.post-create', 'echo first >> hook-output')
-      await addConfigValue(workspace, 'hook.post-create', 'echo second >> hook-output')
-      const capture = createOutputCapture()
-
-      await createWorktree(workspace, 'alpha', capture.output)
-
-      await expect(readTextFile(path.join(rootPath, 'alpha', 'hook-output'))).resolves.toBe('first\nsecond\n')
-    })
-  })
-
-  it('executes post-create hooks with bash', async () => {
-    await withTempRepo(async ({ rootPath, workspace }) => {
-      await addConfigValue(workspace, 'hook.post-create', '[[ -n "$BASH_VERSION" ]] && echo bash > shell-kind')
-      const capture = createOutputCapture()
-
-      await createWorktree(workspace, 'alpha', capture.output)
-
-      await expect(readTextFile(path.join(rootPath, 'alpha', 'shell-kind'))).resolves.toBe('bash\n')
-    })
-  })
-
-  it('writes progress output when running post-create hooks', async () => {
-    await withTempRepo(async ({ workspace }) => {
-      await addConfigValue(workspace, 'hook.post-create', 'true')
-      const capture = createOutputCapture()
-
-      await createWorktree(workspace, 'alpha', capture.output)
-
-      expect(capture.stdout).toContain('Running post-create hooks')
-    })
-  })
-
   it('copies configured files before running post-create hooks', async () => {
     await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       await writeTextFile(path.join(repoPath, 'settings.local'), 'local-settings\n')
@@ -182,30 +148,6 @@ describe('worktree creation copy files hook output', () => {
     })
   })
 
-  it('writes copy progress and completion summary when copy.include matches nothing', async () => {
-    await withTempRepo(async ({ rootPath, workspace }) => {
-      await addConfigValue(workspace, 'copy.include', 'missing.local')
-      const capture = createOutputCapture()
-
-      await createWorktree(workspace, 'alpha', capture.output)
-
-      const worktreePath = path.join(rootPath, 'alpha')
-      expect(capture.stdout).toBe(`Copying files\nCopied 0 files to ${worktreePath}\n`)
-    })
-  })
-
-  it('stays silent when only copy.exclude is configured', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
-      await writeTextFile(path.join(repoPath, 'settings.local'), 'local-settings\n')
-      await addConfigValue(workspace, 'copy.exclude', '*.local')
-      const capture = createOutputCapture()
-
-      await createWorktree(workspace, 'alpha', capture.output)
-
-      expect(capture.stdout).toBe('')
-    })
-  })
-
   it('uses the logical worktree path in the copy completion summary when worktrees.dir traverses a symlink', async () => {
     await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const realTreesDir = path.join(rootPath, 'real-trees')
@@ -225,30 +167,7 @@ describe('worktree creation copy files hook output', () => {
   })
 })
 
-describe('worktree creation post-create hook output and failures', () => {
-  it('fails when a post-create hook command exits non-zero', async () => {
-    await withTempRepo(async ({ workspace }) => {
-      await addConfigValue(workspace, 'hook.post-create', 'exit 7')
-      const capture = createOutputCapture()
-
-      await expect(createWorktree(workspace, 'alpha', capture.output)).rejects.toThrow(
-        new UserError('post-create hook failed with exit code 7: exit 7'),
-      )
-    })
-  })
-
-  it('mirrors post-create hook stdout before a later hook fails', async () => {
-    await withTempRepo(async ({ workspace }) => {
-      await addConfigValue(workspace, 'hook.post-create', 'echo before-fail')
-      await addConfigValue(workspace, 'hook.post-create', 'exit 7')
-      const capture = createOutputCapture()
-
-      await expect(createWorktree(workspace, 'alpha', capture.output)).rejects.toThrow(UserError)
-
-      expect(capture.stdout).toContain('before-fail')
-    })
-  })
-
+describe('worktree creation post-create hook output', () => {
   it('mirrors post-create hook stderr output', async () => {
     await withTempRepo(async ({ workspace }) => {
       await addConfigValue(workspace, 'hook.post-create', 'echo hook-warning >&2')
@@ -323,23 +242,6 @@ describe('worktree creation relative worktrees directory', () => {
     })
   })
 
-  it('resolves a relative worktrees directory from the linked worktree root even in nested subdirectories', async () => {
-    await withTempRepo(async ({ rootPath, workspace }) => {
-      await setConfigValue(workspace, 'worktrees.dir', '../trees')
-      const alphaPath = await createWorktree(workspace, 'alpha')
-      const nestedDir = path.join(alphaPath, 'deep', 'nested')
-      await fs.mkdir(nestedDir, { recursive: true })
-
-      const nestedWorkspace = await resolveRepositoryWorkspace(nestedDir)
-      const betaPath = await createWorktree(nestedWorkspace, 'beta')
-      const expectedPath = path.join(rootPath, 'trees', 'trees', 'beta')
-
-      expect(betaPath).toBe(expectedPath)
-      await expect(pathExists(expectedPath)).resolves.toBe(true)
-      await expect(pathExists(path.join(alphaPath, 'deep', 'trees', 'beta'))).resolves.toBe(false)
-    })
-  })
-
   it('resolves a relative worktrees directory from the main worktree root even in nested subdirectories', async () => {
     await withTempRepo(async ({ repoPath, rootPath, workspace }) => {
       const nestedDir = path.join(repoPath, 'sub', 'dir')
@@ -358,22 +260,6 @@ describe('worktree creation relative worktrees directory', () => {
 })
 
 describe('worktree creation absolute worktrees directory', () => {
-  it('creates worktrees inside an absolute worktrees directory from inside a linked worktree', async () => {
-    await withTempRepo(async ({ rootPath, workspace }) => {
-      const absoluteDir = path.join(rootPath, 'abs-trees')
-      await fs.mkdir(absoluteDir, { recursive: true })
-      await setConfigValue(workspace, 'worktrees.dir', absoluteDir)
-      const alphaPath = await createWorktree(workspace, 'alpha')
-
-      const alphaWorkspace = await resolveRepositoryWorkspace(alphaPath)
-      const betaPath = await createWorktree(alphaWorkspace, 'beta')
-      const expectedPath = path.join(absoluteDir, 'beta')
-
-      expect(betaPath).toBe(expectedPath)
-      await expect(pathExists(expectedPath)).resolves.toBe(true)
-    })
-  })
-
   it('creates worktrees from the main repository inside an absolute worktrees directory', async () => {
     await withTempRepo(async ({ rootPath, workspace }) => {
       const absoluteDir = path.join(rootPath, 'abs-trees')

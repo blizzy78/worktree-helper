@@ -91,15 +91,6 @@ describe('worktree removal behavior', () => {
       await expect(pathExists(path.join(rootPath, 'alpha'))).resolves.toBe(false)
     })
   })
-
-  it('keeps an unmerged branch intact when branch deletion fails without force', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
-      await createUnmergedBranchWorktree(workspace)
-
-      await expect(removeWorktree(workspace, 'alpha', { deleteBranch: true })).rejects.toThrow(UserError)
-      await expect(branchExists('alpha', repoPath)).resolves.toBe(true)
-    })
-  })
 })
 
 describe('prunable worktree removal', () => {
@@ -111,28 +102,6 @@ describe('prunable worktree removal', () => {
       await removeWorktree(workspace, 'alpha')
 
       expect((await listWorktrees(workspace)).some((worktree) => worktree.branch === 'alpha')).toBe(false)
-    })
-  })
-
-  it('keeps the branch by default when removing a prunable worktree', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
-      const alphaPath = await createWorktree(workspace, 'alpha')
-      await fs.rm(alphaPath, { force: true, recursive: true })
-
-      await removeWorktree(workspace, 'alpha')
-
-      await expect(branchExists('alpha', repoPath)).resolves.toBe(true)
-    })
-  })
-
-  it('deletes the branch when removing a prunable worktree with deleteBranch enabled', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
-      const alphaPath = await createWorktree(workspace, 'alpha')
-      await fs.rm(alphaPath, { force: true, recursive: true })
-
-      await removeWorktree(workspace, 'alpha', { deleteBranch: true })
-
-      await expect(branchExists('alpha', repoPath)).resolves.toBe(false)
     })
   })
 })

@@ -21,7 +21,7 @@ interface OutputCapture {
   readonly stdout: string
 }
 
-export interface TempRepo {
+interface TempRepo {
   readonly repoPath: string
   readonly rootPath: string
   readonly workspace: RepositoryWorkspace
