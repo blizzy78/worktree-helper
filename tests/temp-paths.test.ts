@@ -93,47 +93,19 @@ describe('scoped temporary directories', () => {
 
 describe('scoped temporary directory shutdown error reporting', () => {
   it('writes an error line with the full path when deletion fails on exit', async () => {
-    const { output, runtime } = createTestRuntime(process.cwd())
+    const { activeDirectory, stderr } = await runExitDeletionFailure(new Error('EACCES: permission denied'))
 
-    await withStubbedRmSync(
-      () => {
-        throw new Error('EACCES: permission denied')
-      },
-      async () => {
-        let activeDirectory = ''
-
-        await runtime.withTempDirectory('wth-test-', (directory) => {
-          activeDirectory = directory
-          process.emit('exit', 0)
-          return Promise.resolve()
-        })
-
-        expect(output.stderr).toBe(
-          `failed to remove temporary directory ${activeDirectory}: EACCES: permission denied\n`,
-        )
-      },
-    )
+    expect(stderr).toBe(`failed to remove temporary directory ${activeDirectory}: EACCES: permission denied\n`)
   })
 
   it('leaves the process exit code unchanged when deletion fails on exit', async () => {
-    const { runtime } = createTestRuntime(process.cwd())
     const previousExitCode = process.exitCode
     process.exitCode = 0
 
     try {
-      await withStubbedRmSync(
-        () => {
-          throw new Error('EACCES: permission denied')
-        },
-        async () => {
-          await runtime.withTempDirectory('wth-test-', () => {
-            process.emit('exit', 0)
-            return Promise.resolve()
-          })
+      await runExitDeletionFailure(new Error('EACCES: permission denied'))
 
-          expect(process.exitCode).toBe(0)
-        },
-      )
+      expect(process.exitCode).toBe(0)
     } finally {
       process.exitCode = previousExitCode
     }
@@ -197,45 +169,15 @@ describe('scoped temporary directory signal shutdown errors', () => {
 
 describe('scoped temporary directory shutdown error formatting and multi-path cleanup', () => {
   it('formats a non-Error thrown during shutdown deletion', async () => {
-    const { output, runtime } = createTestRuntime(process.cwd())
+    const { activeDirectory, stderr } = await runExitDeletionFailure('disk locked')
 
-    await withStubbedRmSync(
-      () => {
-        throw 'disk locked'
-      },
-      async () => {
-        let activeDirectory = ''
-
-        await runtime.withTempDirectory('wth-test-', (directory) => {
-          activeDirectory = directory
-          process.emit('exit', 0)
-          return Promise.resolve()
-        })
-
-        expect(output.stderr).toBe(`failed to remove temporary directory ${activeDirectory}: disk locked\n`)
-      },
-    )
+    expect(stderr).toBe(`failed to remove temporary directory ${activeDirectory}: disk locked\n`)
   })
 
   it('formats an Error with an empty message during shutdown deletion', async () => {
-    const { output, runtime } = createTestRuntime(process.cwd())
+    const { activeDirectory, stderr } = await runExitDeletionFailure(new Error(''))
 
-    await withStubbedRmSync(
-      () => {
-        throw new Error('')
-      },
-      async () => {
-        let activeDirectory = ''
-
-        await runtime.withTempDirectory('wth-test-', (directory) => {
-          activeDirectory = directory
-          process.emit('exit', 0)
-          return Promise.resolve()
-        })
-
-        expect(output.stderr).toBe(`failed to remove temporary directory ${activeDirectory}: Error\n`)
-      },
-    )
+    expect(stderr).toBe(`failed to remove temporary directory ${activeDirectory}: Error\n`)
   })
 
   it('continues deleting remaining directories after a shutdown deletion failure', async () => {
@@ -327,6 +269,26 @@ describe('scoped temporary directory normal teardown failures', () => {
     })
   })
 })
+
+async function runExitDeletionFailure(error: unknown) {
+  const { output, runtime } = createTestRuntime(process.cwd())
+  let activeDirectory = ''
+
+  await withStubbedRmSync(
+    () => {
+      throw error
+    },
+    async () => {
+      await runtime.withTempDirectory('wth-test-', (directory) => {
+        activeDirectory = directory
+        process.emit('exit', 0)
+        return Promise.resolve()
+      })
+    },
+  )
+
+  return { activeDirectory, stderr: output.stderr }
+}
 
 async function withFailedAsyncRm(
   failure: Error,
