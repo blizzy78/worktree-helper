@@ -1,8 +1,21 @@
 import { spawn } from 'node:child_process'
+import fsSync from 'node:fs'
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 
 import { UserError } from './errors.js'
+
+type CleanupSignal = 'SIGINT' | 'SIGTERM'
+
+const TEMP_PATH_CLEANUP_SIGNALS: CleanupSignal[] = ['SIGINT', 'SIGTERM']
+const SIGNAL_EXIT_CODES = {
+  SIGINT: 130,
+  SIGTERM: 143,
+} satisfies Record<CleanupSignal, number>
+
+const tempPathsToClean = new Map<string, OutputWriter>()
+let tempPathCleanupHooksInstalled = false
 
 interface OutputWriter {
   write(chunk: string): unknown
@@ -38,6 +51,7 @@ export interface CommandRuntime {
   runBash(command: string, cwd: string): Promise<CommandResult>
   readonly stderr: OutputWriter
   readonly stdout: OutputWriter
+  withTempDirectory<T>(prefix: string, callback: (directory: string) => Promise<T>): Promise<T>
 }
 
 export interface RepositoryWorkspace {
@@ -71,6 +85,7 @@ export function createCommandRuntime(options: CommandRuntimeOptions = {}): Comma
       }),
     stderr,
     stdout,
+    withTempDirectory: async (prefix, callback) => await withTempDirectory(prefix, stderr, callback),
   }
 }
 
@@ -188,4 +203,81 @@ function isSameOrNestedPath(candidatePath: string, rootPath: string) {
 
 function isMissingAncestorError(error: unknown) {
   return error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')
+}
+
+async function withTempDirectory<T>(
+  prefix: string,
+  stderr: OutputWriter,
+  callback: (directory: string) => Promise<T>,
+): Promise<T> {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), prefix))
+  tempPathsToClean.set(directory, stderr)
+  installTempPathCleanupHooks()
+
+  try {
+    return await callback(directory)
+  } finally {
+    try {
+      await fs.rm(directory, { force: true, recursive: true })
+    } finally {
+      tempPathsToClean.delete(directory)
+      maybeRemoveTempPathCleanupHooks()
+    }
+  }
+}
+
+function installTempPathCleanupHooks() {
+  if (tempPathCleanupHooksInstalled) {
+    return
+  }
+
+  tempPathCleanupHooksInstalled = true
+  process.on('exit', cleanupRegisteredTempPathsSync)
+
+  for (const signal of TEMP_PATH_CLEANUP_SIGNALS) {
+    process.on(signal, handleTempPathCleanupSignal)
+  }
+}
+
+function handleTempPathCleanupSignal(signal: CleanupSignal) {
+  cleanupRegisteredTempPathsSync()
+  process.exit(SIGNAL_EXIT_CODES[signal])
+}
+
+function cleanupRegisteredTempPathsSync() {
+  for (const [tempPath, stderr] of tempPathsToClean) {
+    try {
+      fsSync.rmSync(tempPath, {
+        force: true,
+        recursive: true,
+      })
+    } catch (error) {
+      stderr.write(`failed to remove temporary directory ${tempPath}: ${formatTempPathCleanupError(error)}\n`)
+    } finally {
+      tempPathsToClean.delete(tempPath)
+    }
+  }
+
+  maybeRemoveTempPathCleanupHooks()
+}
+
+function formatTempPathCleanupError(error: unknown) {
+  if (error instanceof Error && error.message.length > 0) {
+    return error.message
+  }
+
+  return String(error)
+}
+
+function maybeRemoveTempPathCleanupHooks() {
+  if (!tempPathCleanupHooksInstalled || tempPathsToClean.size > 0) {
+    return
+  }
+
+  tempPathCleanupHooksInstalled = false
+  process.off('exit', cleanupRegisteredTempPathsSync)
+
+  for (const signal of TEMP_PATH_CLEANUP_SIGNALS) {
+    process.off(signal, handleTempPathCleanupSignal)
+  }
 }

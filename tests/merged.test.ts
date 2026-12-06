@@ -15,7 +15,7 @@ describe('merge classification branch selection', () => {
       await git(['merge', '--no-ff', 'feature', '-m', 'merge-feature'], repoPath)
 
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
-      const statuses = await getMergedBranchStatuses(featureWorkspace)
+      const statuses = await getMergedBranchStatuses(featureWorkspace, runtime)
 
       expect(statuses).toEqual([
         { branch: 'main', kind: 'exact', searchLimit: 50 },
@@ -34,27 +34,27 @@ describe('merge classification branch selection', () => {
       await git(['branch', 'untouched'], repoPath)
 
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
-      const statuses = await getMergedBranchStatuses(featureWorkspace, ['copied'])
+      const statuses = await getMergedBranchStatuses(featureWorkspace, runtime, ['copied'])
 
       expect(statuses).toEqual([{ branch: 'copied', kind: 'exact', searchLimit: 50 }] satisfies MergedBranchStatus[])
     })
   })
 
   it('deduplicates requested targets', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
+    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
       await git(['branch', 'target'], repoPath)
 
-      const statuses = await getMergedBranchStatuses(workspace, ['target', 'target'])
+      const statuses = await getMergedBranchStatuses(workspace, runtime, ['target', 'target'])
 
       expect(statuses).toEqual([{ branch: 'target', kind: 'exact', searchLimit: 50 }] satisfies MergedBranchStatus[])
     })
   })
 
   it('excludes the current branch from requested targets', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
+    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
       await git(['branch', 'target'], repoPath)
 
-      const statuses = await getMergedBranchStatuses(workspace, ['target', 'main'])
+      const statuses = await getMergedBranchStatuses(workspace, runtime, ['target', 'main'])
 
       expect(statuses).toEqual([{ branch: 'target', kind: 'exact', searchLimit: 50 }] satisfies MergedBranchStatus[])
     })
@@ -73,7 +73,7 @@ describe('merge classification branch selection', () => {
       await git(['cherry-pick', featureHead], repoPath)
 
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
-      const statuses = await getMergedBranchStatuses(featureWorkspace, ['main', 'derived'])
+      const statuses = await getMergedBranchStatuses(featureWorkspace, runtime, ['main', 'derived'])
 
       expect(statuses).toEqual([
         { branch: 'main', kind: 'partial-or-none', searchLimit: 50 },
@@ -91,7 +91,7 @@ describe('merge classification branch selection', () => {
       await commitFile(repoPath, 'feature.txt', 'feature\n', 'apply-feature')
 
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
-      const statuses = await getMergedBranchStatuses(featureWorkspace, ['main'])
+      const statuses = await getMergedBranchStatuses(featureWorkspace, runtime, ['main'])
 
       expect(statuses).toEqual([{ branch: 'main', kind: 'exact', searchLimit: 50 }] satisfies MergedBranchStatus[])
     })
@@ -104,7 +104,7 @@ describe('merge classification search limits', () => {
       const featurePath = await setupOverwrittenMergeHistory(workspace, runtime, 51)
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
 
-      const statuses = await getMergedBranchStatuses(featureWorkspace, ['main'])
+      const statuses = await getMergedBranchStatuses(featureWorkspace, runtime, ['main'])
 
       expect(statuses).toEqual([
         { branch: 'main', kind: 'partial-or-none', searchLimit: 50 },
@@ -117,7 +117,7 @@ describe('merge classification search limits', () => {
       const featurePath = await setupOverwrittenMergeHistory(workspace, runtime, 51)
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
 
-      const statuses = await getMergedBranchStatuses(featureWorkspace, ['main'], 53)
+      const statuses = await getMergedBranchStatuses(featureWorkspace, runtime, ['main'], 53)
 
       expect(statuses).toEqual([{ branch: 'main', kind: 'exact', searchLimit: 53 }] satisfies MergedBranchStatus[])
     })
@@ -128,7 +128,7 @@ describe('merge classification search limits', () => {
       const featurePath = await setupOverwrittenMergeHistory(workspace, runtime, 51)
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
 
-      const statuses = await getMergedBranchStatuses(featureWorkspace, ['main'], 'all')
+      const statuses = await getMergedBranchStatuses(featureWorkspace, runtime, ['main'], 'all')
 
       expect(statuses).toEqual([
         { branch: 'main', kind: 'exact', searchLimit: undefined },
@@ -143,7 +143,7 @@ describe('merge classification exact and changed merges', () => {
       const featurePath = await setupConflictResolvedMerge(workspace, runtime)
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
 
-      const statuses = await getMergedBranchStatuses(featureWorkspace, ['main'])
+      const statuses = await getMergedBranchStatuses(featureWorkspace, runtime, ['main'])
 
       expect(statuses).toEqual([
         { branch: 'main', kind: 'merged-with-changes', searchLimit: 50 },
@@ -159,7 +159,7 @@ describe('merge classification exact and changed merges', () => {
       await commitFile(repoPath, 'feature.txt', 'rewrite\n', 'rewrite')
 
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
-      const statuses = await getMergedBranchStatuses(featureWorkspace, ['main'])
+      const statuses = await getMergedBranchStatuses(featureWorkspace, runtime, ['main'])
 
       expect(statuses).toEqual([{ branch: 'main', kind: 'exact', searchLimit: 50 }] satisfies MergedBranchStatus[])
     })
@@ -171,7 +171,7 @@ describe('merge classification exact and changed merges', () => {
       await commitFile(repoPath, 'app.txt', 'later\n', 'later')
 
       const featureWorkspace = await resolveRepositoryWorkspace(featurePath)
-      const statuses = await getMergedBranchStatuses(featureWorkspace, ['main'])
+      const statuses = await getMergedBranchStatuses(featureWorkspace, runtime, ['main'])
 
       expect(statuses).toEqual([
         { branch: 'main', kind: 'merged-with-changes', searchLimit: 50 },
@@ -182,28 +182,28 @@ describe('merge classification exact and changed merges', () => {
 
 describe('merge classification validation and edge cases', () => {
   it('fails when any requested comparison branch does not exist locally', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
+    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
       await git(['branch', 'existing'], repoPath)
 
-      await expect(getMergedBranchStatuses(workspace, ['existing', 'missing'])).rejects.toThrow(
+      await expect(getMergedBranchStatuses(workspace, runtime, ['existing', 'missing'])).rejects.toThrow(
         new UserError('local branch does not exist: missing'),
       )
     })
   })
 
   it('requires the current worktree to be on a local branch', async () => {
-    await withTempRepo(async ({ repoPath, workspace }) => {
+    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
       await git(['checkout', '--detach'], repoPath)
 
-      await expect(getMergedBranchStatuses(workspace)).rejects.toThrow(
+      await expect(getMergedBranchStatuses(workspace, runtime)).rejects.toThrow(
         new UserError('merged requires the current worktree to be on a local branch'),
       )
     })
   })
 
   it('returns an empty list when there are no other local branches', async () => {
-    await withTempRepo(async ({ workspace }) => {
-      await expect(getMergedBranchStatuses(workspace)).resolves.toEqual([])
+    await withTempRepo(async ({ runtime, workspace }) => {
+      await expect(getMergedBranchStatuses(workspace, runtime)).resolves.toEqual([])
     })
   })
 })
