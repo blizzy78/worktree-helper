@@ -149,7 +149,7 @@ function configureWorktreeCommands(program: Command, runtime: CommandRuntime, ge
     .description('Initialize the current worktree from an existing worktree')
     .requiredOption(
       '-f, --from <branches...>',
-      'candidate source branches in priority order',
+      'branches to initialize from (first match wins)',
       parseNonEmptyVariadicValue,
     )
     .action(async (options: { from: string[] }) => {
