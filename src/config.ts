@@ -38,19 +38,20 @@ const CONFIG_PROPERTIES = [
     field: 'copyExcludePatterns',
     key: 'copy.exclude',
     multiValued: true,
-    purpose: 'Glob patterns for files or directories to exclude recursively during new and run-hook copy.',
+    purpose: 'Glob patterns for files or directories to exclude recursively during new, init, and run-hook copy.',
   },
   {
     field: 'copyIncludePatterns',
     key: 'copy.include',
     multiValued: true,
-    purpose: 'Glob patterns for files or directories to copy during new and run-hook copy.',
+    purpose: 'Glob patterns for files or directories to copy during new, init, and run-hook copy.',
   },
   {
     field: 'postCreateHooks',
     key: 'hook.post-create',
     multiValued: true,
-    purpose: 'Commands to run from the new worktree after creation and configured copies complete.',
+    purpose:
+      'Commands to run from the worktree during new, init, and run-hook post-create after configured copies complete.',
   },
   {
     field: 'worktreesDirectory',

@@ -36,15 +36,15 @@ interface CopyPlanEntry {
   relativePath: string
 }
 
-export async function runWorktreeCreatedHooks(
-  workspace: RepositoryWorkspace,
-  runtime: CommandRuntime,
-  targetPath: string,
-) {
-  const config = await readRepositoryConfig(workspace)
+interface WorktreeInitializationOptions {
+  config: RepositoryConfig
+  sourceRoot: string
+  targetRoot: string
+}
 
-  await runConfiguredCopy(workspace, runtime, targetPath, config)
-  await runConfiguredPostCreateHooks(runtime, targetPath, config.postCreateHooks)
+export async function runWorktreeInitialization(runtime: CommandRuntime, options: WorktreeInitializationOptions) {
+  await runConfiguredCopy(runtime, options)
+  await runConfiguredPostCreateHooks(runtime, options.targetRoot, options.config.postCreateHooks)
 }
 
 export async function replayPostCreateHook(workspace: RepositoryWorkspace, runtime: CommandRuntime, directory: string) {
@@ -59,7 +59,11 @@ export async function replayCopyHook(workspace: RepositoryWorkspace, runtime: Co
   await workspace.ensureDisjointTarget(targetPath)
   const config = await readRepositoryConfig(workspace)
 
-  await runConfiguredCopy(workspace, runtime, targetPath, config)
+  await runConfiguredCopy(runtime, {
+    config,
+    sourceRoot: workspace.rootPath,
+    targetRoot: targetPath,
+  })
 }
 
 async function runConfiguredPostCreateHooks(
@@ -87,19 +91,14 @@ async function runConfiguredPostCreateHooks(
   }
 }
 
-async function runConfiguredCopy(
-  workspace: RepositoryWorkspace,
-  runtime: CommandRuntime,
-  targetRoot: string,
-  config: RepositoryConfig,
-) {
+async function runConfiguredCopy(runtime: CommandRuntime, options: WorktreeInitializationOptions) {
+  const { config, sourceRoot, targetRoot } = options
   const { copyExcludePatterns: excludePatterns, copyIncludePatterns: includePatterns } = config
 
   if (includePatterns.length === 0) {
     return
   }
 
-  const sourceRoot = workspace.rootPath
   runtime.stdout.write('Copying files\n')
 
   const effectiveExcludes = [...INTERNAL_COPY_EXCLUDES, ...excludePatterns]

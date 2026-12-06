@@ -5,6 +5,7 @@ import { invokeCLI, withTempDir } from './helpers.js'
 describe('CLI repository preflight outside a git repository', () => {
   it.each([
     ['ls', ['ls']],
+    ['init', ['init', '-f', 'main']],
     ['new', ['new', 'alpha']],
     ['merged', ['merged']],
     ['rm', ['rm', 'alpha']],
@@ -56,6 +57,17 @@ describe('CLI argument validation before repository preflight', () => {
       'empty merged branch',
       ['merged', ''],
       "error: command-argument value '' is invalid for argument 'branches'. must not be empty",
+    ],
+    ['missing init --from option', ['init'], "error: required option '-f, --from <branches...>' not specified"],
+    [
+      'empty init --from value',
+      ['init', '-f', ''],
+      "error: option '-f, --from <branches...>' argument '' is invalid. must not be empty",
+    ],
+    [
+      'empty trailing init --from value',
+      ['init', '--from', 'main', ''],
+      "error: option '-f, --from <branches...>' argument '' is invalid. must not be empty",
     ],
     [
       'empty --from value',
