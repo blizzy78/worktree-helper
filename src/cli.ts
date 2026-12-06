@@ -180,7 +180,7 @@ function configureWorktreeCommands(program: Command, runtime: CommandRuntime, ge
     )
     .argument('[branches...]', 'optional local branches to compare against', parseNonEmptyVariadicValue)
     .action(async (branches: string[], options: { number?: MergedSearchLimit }) => {
-      const statuses = await getMergedBranchStatuses(getWorkspace(), branches, options.number)
+      const statuses = await getMergedBranchStatuses(getWorkspace(), runtime, branches, options.number)
 
       runtime.stdout.write(`${formatMergedBranchStatuses(statuses)}\n`)
     })

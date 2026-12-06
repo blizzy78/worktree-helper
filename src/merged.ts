@@ -3,8 +3,7 @@ import path from 'node:path'
 
 import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
-import type { RepositoryWorkspace } from './runtime.js'
-import { withTempDirectory } from './temp-paths.js'
+import type { CommandRuntime, RepositoryWorkspace } from './runtime.js'
 
 const COLOR_RESET = '\u001B[0m'
 const COLOR_GREEN = '\u001B[32m'
@@ -24,6 +23,7 @@ type MergedStatusKind = 'exact' | 'merged-with-changes' | 'partial-or-none'
 
 export async function getMergedBranchStatuses(
   workspace: RepositoryWorkspace,
+  runtime: CommandRuntime,
   targetBranches?: string[],
   searchLimit?: MergedSearchLimit,
 ) {
@@ -41,6 +41,7 @@ export async function getMergedBranchStatuses(
       const context = {
         comparisonBase: await inferComparisonBase({ currentBranch, targetBranch: branch, workspace }),
         currentBranch,
+        runtime,
         searchLimit: effectiveSearchLimit,
         targetBranch: branch,
         workspace,
@@ -144,6 +145,7 @@ function getStatusColor(kind: MergedStatusKind) {
 interface MergeClassificationContext {
   comparisonBase: string
   currentBranch: string
+  runtime: CommandRuntime
   searchLimit?: number
   targetBranch: string
   workspace: RepositoryWorkspace
@@ -166,7 +168,7 @@ async function classifyMergeStatus(context: MergeClassificationContext): Promise
     return 'partial-or-none'
   }
 
-  if (await classifyExactMerge(context.workspace, historyCommits, diffResult.stdout)) {
+  if (await classifyExactMerge(context, historyCommits, diffResult.stdout)) {
     return 'exact'
   }
 
@@ -195,8 +197,8 @@ async function listTargetHistoryCommits(context: MergeClassificationContext) {
     .reverse()
 }
 
-async function classifyExactMerge(workspace: RepositoryWorkspace, historyCommits: string[], patch: string) {
-  return await withTempDirectory('wth-merged-', async (tempDirectory) => {
+async function classifyExactMerge(context: MergeClassificationContext, historyCommits: string[], patch: string) {
+  return await context.runtime.withTempDirectory('wth-merged-', async (tempDirectory) => {
     const patchPath = path.join(tempDirectory, 'branch.patch')
     const indexPath = path.join(tempDirectory, 'index')
     const env = { ...process.env, GIT_INDEX_FILE: indexPath } satisfies NodeJS.ProcessEnv
@@ -204,7 +206,7 @@ async function classifyExactMerge(workspace: RepositoryWorkspace, historyCommits
     await fs.writeFile(patchPath, patch, 'utf8')
 
     for (const commit of historyCommits) {
-      if (await commitContainsPatchExactly(workspace, commit, patchPath, env)) {
+      if (await commitContainsPatchExactly(context.workspace, commit, patchPath, env)) {
         return true
       }
     }
