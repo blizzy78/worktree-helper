@@ -272,33 +272,23 @@ interface ComparisonBaseContext {
 async function inferComparisonBase(context: ComparisonBaseContext) {
   const currentHead = await revParse(context.workspace, context.currentBranch)
   const candidates: BaseCandidate[] = []
-
-  const forkPoint = await resolveBaseCandidate(
-    context.workspace,
-    ['merge-base', '--fork-point', context.targetBranch, context.currentBranch],
-    currentHead,
-  )
-
-  if (forkPoint !== null) {
-    candidates.push({
-      commit: forkPoint,
-      depth: await getCommitDepth(context.workspace, forkPoint),
+  const baseStrategies: Array<{ args: string[]; strategy: BaseCandidate['strategy'] }> = [
+    {
+      args: ['merge-base', '--fork-point', context.targetBranch, context.currentBranch],
       strategy: 'fork-point',
-    })
-  }
-
-  const mergeBase = await resolveBaseCandidate(
-    context.workspace,
-    ['merge-base', context.targetBranch, context.currentBranch],
-    currentHead,
-  )
-
-  if (mergeBase !== null) {
-    candidates.push({
-      commit: mergeBase,
-      depth: await getCommitDepth(context.workspace, mergeBase),
+    },
+    {
+      args: ['merge-base', context.targetBranch, context.currentBranch],
       strategy: 'merge-base',
-    })
+    },
+  ]
+
+  for (const { args, strategy } of baseStrategies) {
+    const candidate = await resolveBaseCandidate(context.workspace, args, currentHead, strategy)
+
+    if (candidate !== null) {
+      candidates.push(candidate)
+    }
   }
 
   if (candidates.length === 0) {
@@ -324,14 +314,23 @@ async function revParse(workspace: RepositoryWorkspace, revision: string) {
   return result.stdout.trim()
 }
 
-async function resolveBaseCandidate(workspace: RepositoryWorkspace, args: string[], currentHead: string) {
-  const value = await tryResolveSingleLine(workspace, args)
+async function resolveBaseCandidate(
+  workspace: RepositoryWorkspace,
+  args: string[],
+  currentHead: string,
+  strategy: BaseCandidate['strategy'],
+): Promise<BaseCandidate | null> {
+  const commit = await tryResolveSingleLine(workspace, args)
 
-  if (!value || value === currentHead) {
+  if (!commit || commit === currentHead) {
     return null
   }
 
-  return value
+  return {
+    commit,
+    depth: await getCommitDepth(workspace, commit),
+    strategy,
+  }
 }
 
 async function getCommitDepth(workspace: RepositoryWorkspace, commit: string) {
