@@ -5,7 +5,7 @@ import { UserError } from './errors.js'
 import { type CommandRuntime, type RepositoryWorkspace, resolveRepositoryWorkspace } from './runtime.js'
 import { replayCopyHook, replayPostCreateHook } from './hooks.js'
 import { formatMergedBranchStatuses, getMergedBranchStatuses, type MergedSearchLimit } from './merged.js'
-import { createWorktree, formatWorktreeList, listWorktrees, removeWorktree } from './worktrees.js'
+import { createWorktree, formatWorktreeList, initWorktree, listWorktrees, removeWorktree } from './worktrees.js'
 
 export async function runCLI(argv: string[], runtime: CommandRuntime) {
   const program = createProgram(runtime)
@@ -142,6 +142,19 @@ function configureWorktreeCommands(program: Command, runtime: CommandRuntime, ge
     .argument('<directory>', 'directory to run commands in', parseNonEmptyValue)
     .action(async (directory: string) => {
       await replayPostCreateHook(getWorkspace(), runtime, directory)
+    })
+
+  program
+    .command('init')
+    .description('Initialize the current worktree from an existing worktree')
+    .requiredOption(
+      '-f, --from <branches...>',
+      'candidate source branches in priority order',
+      parseNonEmptyVariadicValue,
+    )
+    .action(async (options: { from: string[] }) => {
+      const sourceBranch = await initWorktree(getWorkspace(), runtime, options.from)
+      runtime.stdout.write(`Initialized worktree from ${sourceBranch}\n`)
     })
 
   program

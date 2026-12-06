@@ -56,6 +56,7 @@ export interface CommandRuntime {
 
 export interface RepositoryWorkspace {
   ensureDisjointTarget(targetPath: string): Promise<void>
+  overlapsRoot(candidatePath: string): Promise<boolean>
   readonly rootPath: string
   runGit(args: string[], options?: RunGitOptions): Promise<CommandResult>
 }
@@ -97,21 +98,25 @@ export async function resolveRepositoryWorkspace(cwd: string): Promise<Repositor
   }
 
   const rootPath = result.stdout.trim()
+  const overlapsRoot = async (candidatePath: string) => {
+    const [resolvedRootPath, resolvedCandidatePath] = await Promise.all([
+      resolveCanonicalPath(rootPath),
+      resolveCanonicalPath(candidatePath),
+    ])
+
+    return (
+      isSameOrNestedPath(resolvedCandidatePath, resolvedRootPath) ||
+      isSameOrNestedPath(resolvedRootPath, resolvedCandidatePath)
+    )
+  }
 
   return {
     ensureDisjointTarget: async (targetPath) => {
-      const [resolvedRootPath, resolvedTargetPath] = await Promise.all([
-        resolveCanonicalPath(rootPath),
-        resolveCanonicalPath(targetPath),
-      ])
-
-      if (
-        isSameOrNestedPath(resolvedTargetPath, resolvedRootPath) ||
-        isSameOrNestedPath(resolvedRootPath, resolvedTargetPath)
-      ) {
+      if (await overlapsRoot(targetPath)) {
         throw new UserError(`target directory cannot overlap the current worktree root: ${targetPath}`)
       }
     },
+    overlapsRoot,
     rootPath,
     runGit: async (args, options) => await runGitInDirectory(args, rootPath, options),
   }

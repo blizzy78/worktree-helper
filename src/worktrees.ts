@@ -4,12 +4,17 @@ import path from 'node:path'
 import { readRepositoryConfig } from './config.js'
 import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
-import { runWorktreeCreatedHooks } from './hooks.js'
+import { runWorktreeInitialization } from './hooks.js'
 import type { CommandRuntime, RepositoryWorkspace } from './runtime.js'
 
 interface CreateWorktreeOptions {
   dir?: string
   from?: string
+}
+
+interface InitSourceWorktree {
+  branch: string
+  path: string
 }
 
 interface RemoveWorktreeOptions {
@@ -47,7 +52,8 @@ export async function createWorktree(
     await ensureRevisionExists(workspace, from)
   }
 
-  const targetPath = await resolveWorktreePath(workspace, branch, dir)
+  const config = await readRepositoryConfig(workspace)
+  const targetPath = resolveWorktreePath(workspace, branch, config.worktreesDirectory, dir)
 
   await workspace.ensureDisjointTarget(targetPath)
   await ensureTargetPathDoesNotExist(targetPath)
@@ -61,9 +67,26 @@ export async function createWorktree(
 
   await workspace.runGit(args)
 
-  await runWorktreeCreatedHooks(workspace, runtime, targetPath)
+  await runWorktreeInitialization(runtime, {
+    config,
+    sourceRoot: workspace.rootPath,
+    targetRoot: targetPath,
+  })
 
   return targetPath
+}
+
+export async function initWorktree(workspace: RepositoryWorkspace, runtime: CommandRuntime, fromBranches: string[]) {
+  const config = await readRepositoryConfig(workspace)
+  const sourceWorktree = await resolveInitSourceWorktree(workspace, runtime, fromBranches)
+
+  await runWorktreeInitialization(runtime, {
+    config,
+    sourceRoot: sourceWorktree.path,
+    targetRoot: workspace.rootPath,
+  })
+
+  return sourceWorktree.branch
 }
 
 export async function removeWorktree(
@@ -170,6 +193,50 @@ async function ensureLocalBranchExists(workspace: RepositoryWorkspace, branch: s
   }
 }
 
+async function resolveInitSourceWorktree(
+  workspace: RepositoryWorkspace,
+  runtime: CommandRuntime,
+  fromBranches: string[],
+) {
+  const currentBranch = await getCurrentBranch(workspace)
+  const worktrees = await listWorktrees(workspace)
+  const candidateBranches = [...new Set(fromBranches)]
+
+  for (const candidateBranch of candidateBranches) {
+    if (currentBranch !== null && candidateBranch === currentBranch) {
+      runtime.stderr.write(`warning: skipping branch ${candidateBranch}: it is the current worktree branch\n`)
+      continue
+    }
+
+    const candidateWorktree = worktrees.find((worktree) => worktree.branch === candidateBranch && !worktree.prunable)
+
+    if (!candidateWorktree || !(await localBranchExists(workspace, candidateBranch))) {
+      continue
+    }
+
+    if (await workspace.overlapsRoot(candidateWorktree.path)) {
+      runtime.stderr.write(
+        `warning: skipping branch ${candidateBranch}: worktree path overlaps the current worktree root: ${candidateWorktree.path}\n`,
+      )
+      continue
+    }
+
+    return {
+      branch: candidateBranch,
+      path: candidateWorktree.path,
+    } satisfies InitSourceWorktree
+  }
+
+  throw new UserError(`no suitable source worktree found for: ${candidateBranches.join(', ')}`)
+}
+
+async function getCurrentBranch(workspace: RepositoryWorkspace) {
+  const result = await workspace.runGit(['branch', '--show-current'])
+  const branch = result.stdout.trim()
+
+  return branch.length > 0 ? branch : null
+}
+
 async function localBranchExists(workspace: RepositoryWorkspace, branch: string) {
   const result = await workspace.runGit(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], {
     allowFailure: true,
@@ -178,12 +245,10 @@ async function localBranchExists(workspace: RepositoryWorkspace, branch: string)
   return result.exitCode === 0
 }
 
-async function resolveWorktreePath(workspace: RepositoryWorkspace, branch: string, dir?: string) {
+function resolveWorktreePath(workspace: RepositoryWorkspace, branch: string, worktreesDirectory: string, dir?: string) {
   if (dir !== undefined) {
     return path.resolve(workspace.rootPath, dir)
   }
-
-  const { worktreesDirectory } = await readRepositoryConfig(workspace)
 
   return path.resolve(workspace.rootPath, worktreesDirectory, branch)
 }
