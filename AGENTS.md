@@ -6,11 +6,11 @@ Run `pnpm --silent lint && pnpm --silent build` directly and read the full outpu
 
 ### Issue tracker
 
-Issues live as local markdown files under `.scratch/<feature>/`. External PRs are not a triage surface. See `docs/agents/issue-tracker.md`.
+Issues live in this repo's GitHub Issues (via the `gh` CLI). External PRs are not a triage surface. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-This repo uses default triage label strings for all five canonical roles. See `docs/agents/triage-labels.md`.
+This repo uses the default triage labels for all five canonical roles. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
