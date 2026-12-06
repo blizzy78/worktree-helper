@@ -5,6 +5,8 @@ import { defineConfig } from 'eslint/config'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
+const helpAndConfigPropsTestMessage = 'Asserting CLI help or config props output is forbidden in tests.'
+
 const baseRestrictedSyntax = [
   {
     selector: 'ImportExpression',
@@ -77,7 +79,23 @@ export default defineConfig(
         ...baseRestrictedSyntax,
         {
           selector: 'Literal[value="--help"]',
-          message: 'Do not assert --help output in tests.',
+          message: helpAndConfigPropsTestMessage,
+        },
+        {
+          selector: 'Literal[value="-h"]',
+          message: helpAndConfigPropsTestMessage,
+        },
+        {
+          selector: 'ArrayExpression > Literal[value="help"]',
+          message: helpAndConfigPropsTestMessage,
+        },
+        {
+          selector: 'ArrayExpression:has(> Literal[value="config"]):has(> Literal[value="props"])',
+          message: helpAndConfigPropsTestMessage,
+        },
+        {
+          selector: 'Identifier[name="formatConfigProperties"]',
+          message: helpAndConfigPropsTestMessage,
         },
         {
           selector: 'Literal[value=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i]',
