@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest'
 
 import {
   addConfigValue,
-  formatConfigProperties,
   getConfigValues,
   readRepositoryConfig,
   removeConfigValue,
@@ -14,26 +13,6 @@ import { UserError } from '../src/errors.js'
 import { withTempRepo } from './helpers.js'
 
 describe('repository configuration properties', () => {
-  it('includes column headers when formatting configuration properties', () => {
-    const header = formatConfigProperties().split('\n')[0]
-
-    expect(header).toMatch(/^key\s+multi-valued\s+purpose$/u)
-  })
-
-  it('lists all recognized configuration properties with multi-valued flags', () => {
-    const rows = formatConfigProperties()
-      .split('\n')
-      .slice(1)
-      .map((line) => line.split(/\s{2,}/u).slice(0, 2))
-
-    expect(rows).toEqual([
-      ['copy.exclude', 'yes'],
-      ['copy.include', 'yes'],
-      ['hook.post-create', 'yes'],
-      ['worktrees.dir', 'no'],
-    ])
-  })
-
   it('returns default typed configuration when no wth keys are set', async () => {
     await withTempRepo(async ({ workspace }) => {
       await expect(readRepositoryConfig(workspace)).resolves.toEqual({

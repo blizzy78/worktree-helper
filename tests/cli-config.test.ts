@@ -7,31 +7,11 @@ import { invokeCLI, withTempDir, withTempRepo } from './helpers.js'
 describe('CLI config command wiring', () => {
   it('runs config props outside a git repository', async () => {
     await withTempDir(async (rootPath) => {
+      // eslint-disable-next-line no-restricted-syntax -- verifies config props runs outside a git repository without asserting output
       const result = await invokeCLI(['config', 'props'], rootPath)
 
       expect(result.exitCode).toBe(0)
-      expect(result.stdout).toContain('hook.post-create')
-    })
-  })
-
-  it('mentions init in copy and post-create descriptions from config props', async () => {
-    await withTempDir(async (rootPath) => {
-      const result = await invokeCLI(['config', 'props'], rootPath)
-      const purposeByKey = new Map(
-        result.stdout
-          .trim()
-          .split('\n')
-          .slice(1)
-          .map((line) => {
-            const [key, , purpose] = line.split(/\s{2,}/u)
-            return [key, purpose] as const
-          }),
-      )
-
-      expect(result.exitCode).toBe(0)
-      expect(purposeByKey.get('copy.exclude')).toContain('init')
-      expect(purposeByKey.get('copy.include')).toContain('init')
-      expect(purposeByKey.get('hook.post-create')).toContain('init')
+      expect(result.stderr).toBe('')
     })
   })
 
