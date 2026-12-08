@@ -13,8 +13,8 @@ describe('CLI merged command wiring', () => {
   })
 
   it('forwards the -n search limit on merged', async () => {
-    await withTempRepo(async ({ runtime, workspace }) => {
-      const featurePath = await setupOverwrittenMergeHistory(workspace, runtime, 0)
+    await withTempRepo(async ({ context, workspace }) => {
+      const featurePath = await setupOverwrittenMergeHistory(workspace, context, 0)
 
       const result = await invokeCLI(['merged', '-n', '1', 'main'], featurePath)
 
@@ -26,8 +26,8 @@ describe('CLI merged command wiring', () => {
   })
 
   it('forwards the unlimited search limit on merged beyond the default search window', async () => {
-    await withTempRepo(async ({ runtime, workspace }) => {
-      const featurePath = await setupOverwrittenMergeHistory(workspace, runtime, 51)
+    await withTempRepo(async ({ context, workspace }) => {
+      const featurePath = await setupOverwrittenMergeHistory(workspace, context, 51)
 
       const result = await invokeCLI(['merged', '--number', 'all', 'main'], featurePath)
 

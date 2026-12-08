@@ -157,7 +157,7 @@ export async function addConfigValue(workspace: RepositoryWorkspace, key: string
   await workspace.runGit(['config', '--local', '--add', normalizedKey, value])
 }
 
-export async function removeConfigValue(workspace: RepositoryWorkspace, key: string) {
+export async function unsetConfigValue(workspace: RepositoryWorkspace, key: string) {
   const normalizedKey = normalizeConfigKey(key)
   const result = await workspace.runGit(['config', '--local', '--unset-all', normalizedKey], {
     allowFailure: true,

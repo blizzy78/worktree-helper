@@ -6,7 +6,7 @@ import picomatch from 'picomatch'
 
 import { readRepositoryConfig, type RepositoryConfig } from './config.js'
 import { UserError } from './errors.js'
-import type { CommandRuntime, RepositoryWorkspace } from './runtime.js'
+import type { ExecutionContext, RepositoryWorkspace } from './runtime.js'
 
 const INTERNAL_COPY_EXCLUDES = ['.git', '.git/**']
 
@@ -42,48 +42,56 @@ interface WorktreeInitializationOptions {
   targetRoot: string
 }
 
-export async function runWorktreeInitialization(runtime: CommandRuntime, options: WorktreeInitializationOptions) {
-  await runConfiguredCopy(runtime, options)
-  await runConfiguredPostCreateHooks(runtime, options.targetRoot, options.config.postCreateHooks)
+export async function runWorktreeInitialization(context: ExecutionContext, options: WorktreeInitializationOptions) {
+  await runCopyFilesHook(context, options)
+  await runPostCreateHooks(context, options.targetRoot, options.config.postCreateHooks)
 }
 
-export async function replayPostCreateHook(workspace: RepositoryWorkspace, runtime: CommandRuntime, directory: string) {
-  const targetPath = await resolveReplayDirectory(directory, runtime.cwd)
+export async function replayPostCreateHook(
+  workspace: RepositoryWorkspace,
+  context: ExecutionContext,
+  directory: string,
+) {
+  const targetPath = await resolveReplayDirectory(directory, context.cwd)
   const config = await readRepositoryConfig(workspace)
 
-  await runConfiguredPostCreateHooks(runtime, targetPath, config.postCreateHooks, 'No post-create hooks configured')
+  await runPostCreateHooks(context, targetPath, config.postCreateHooks, 'No post-create hooks configured')
 }
 
-export async function replayCopyHook(workspace: RepositoryWorkspace, runtime: CommandRuntime, directory: string) {
-  const targetPath = await resolveReplayDirectory(directory, runtime.cwd)
+export async function replayCopyFilesHook(
+  workspace: RepositoryWorkspace,
+  context: ExecutionContext,
+  directory: string,
+) {
+  const targetPath = await resolveReplayDirectory(directory, context.cwd)
   await workspace.ensureDisjointTarget(targetPath)
   const config = await readRepositoryConfig(workspace)
 
-  await runConfiguredCopy(runtime, {
+  await runCopyFilesHook(context, {
     config,
     sourceRoot: workspace.rootPath,
     targetRoot: targetPath,
   })
 }
 
-async function runConfiguredPostCreateHooks(
-  runtime: CommandRuntime,
+async function runPostCreateHooks(
+  context: ExecutionContext,
   targetPath: string,
   commands: string[],
   emptyMessage?: string,
 ) {
   if (commands.length === 0) {
     if (emptyMessage) {
-      runtime.stdout.write(`${emptyMessage}\n`)
+      context.stdout.write(`${emptyMessage}\n`)
     }
 
     return
   }
 
-  runtime.stdout.write('Running post-create hooks\n')
+  context.stdout.write('Running post-create hooks\n')
 
   for (const command of commands) {
-    const result = await runtime.runBash(command, targetPath)
+    const result = await context.runBash(command, targetPath)
 
     if (result.exitCode !== 0) {
       throw new UserError(`post-create hook failed with exit code ${result.exitCode}: ${command}`)
@@ -91,7 +99,7 @@ async function runConfiguredPostCreateHooks(
   }
 }
 
-async function runConfiguredCopy(runtime: CommandRuntime, options: WorktreeInitializationOptions) {
+async function runCopyFilesHook(context: ExecutionContext, options: WorktreeInitializationOptions) {
   const { config, sourceRoot, targetRoot } = options
   const { copyExcludePatterns: excludePatterns, copyIncludePatterns: includePatterns } = config
 
@@ -99,7 +107,7 @@ async function runConfiguredCopy(runtime: CommandRuntime, options: WorktreeIniti
     return
   }
 
-  runtime.stdout.write('Copying files\n')
+  context.stdout.write('Copying files\n')
 
   const effectiveExcludes = [...INTERNAL_COPY_EXCLUDES, ...excludePatterns]
   const sourcePaths = await resolveCopySources(sourceRoot, includePatterns, effectiveExcludes)
@@ -114,7 +122,7 @@ async function runConfiguredCopy(runtime: CommandRuntime, options: WorktreeIniti
     await copyPlannedEntry(targetRoot, entry, copyState)
   }
 
-  runtime.stdout.write(`${formatCopySummary(copyState.fileCount, targetRoot)}\n`)
+  context.stdout.write(`${formatCopySummary(copyState.fileCount, targetRoot)}\n`)
 }
 
 async function copyPlannedEntry(targetRoot: string, entry: CopyPlanEntry, copyState: CopyState) {

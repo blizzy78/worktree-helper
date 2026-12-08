@@ -6,64 +6,64 @@ import { describe, expect, it } from 'vitest'
 import { addConfigValue } from '../src/config.js'
 import { UserError } from '../src/errors.js'
 import { replayPostCreateHook } from '../src/hooks.js'
-import { createTestRuntime, readTextFile, withTempRepo, writeTextFile } from './helpers.js'
+import { createTestExecutionContext, readTextFile, withTempRepo, writeTextFile } from './helpers.js'
 
 describe('post-create hook replay behavior', () => {
   it('replays post-create hooks from the requested directory', async () => {
-    await withTempRepo(async ({ rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ rootPath, context, workspace }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
       await addConfigValue(workspace, 'hook.post-create', 'pwd > hook-pwd')
 
-      await replayPostCreateHook(workspace, runtime, targetDir)
+      await replayPostCreateHook(workspace, context, targetDir)
 
       await expect(readTextFile(path.join(targetDir, 'hook-pwd'))).resolves.toBe(`${targetDir}\n`)
     })
   })
 
   it('replays post-create hooks in configured order', async () => {
-    await withTempRepo(async ({ rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ rootPath, context, workspace }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
       await addConfigValue(workspace, 'hook.post-create', 'echo first > hook-output')
       await addConfigValue(workspace, 'hook.post-create', 'echo second >> hook-output')
 
-      await replayPostCreateHook(workspace, runtime, targetDir)
+      await replayPostCreateHook(workspace, context, targetDir)
 
       await expect(readTextFile(path.join(targetDir, 'hook-output'))).resolves.toBe('first\nsecond\n')
     })
   })
 
   it('executes post-create hooks with bash', async () => {
-    await withTempRepo(async ({ rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ rootPath, context, workspace }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
       await addConfigValue(workspace, 'hook.post-create', '[[ -n "$BASH_VERSION" ]] && echo bash > shell-kind')
 
-      await replayPostCreateHook(workspace, runtime, targetDir)
+      await replayPostCreateHook(workspace, context, targetDir)
 
       await expect(readTextFile(path.join(targetDir, 'shell-kind'))).resolves.toBe('bash\n')
     })
   })
 
   it('writes progress output when replaying post-create hooks', async () => {
-    await withTempRepo(async ({ output, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ output, rootPath, context, workspace }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
       await addConfigValue(workspace, 'hook.post-create', 'true')
 
-      await replayPostCreateHook(workspace, runtime, targetDir)
+      await replayPostCreateHook(workspace, context, targetDir)
 
       expect(output.stdout).toContain('Running post-create hooks')
     })
   })
 
   it('prints an informational message when no post-create hooks are configured', async () => {
-    await withTempRepo(async ({ output, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ output, rootPath, context, workspace }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
 
-      await replayPostCreateHook(workspace, runtime, targetDir)
+      await replayPostCreateHook(workspace, context, targetDir)
 
       expect(output.stdout).toContain('No post-create hooks configured')
     })
@@ -76,9 +76,9 @@ describe('post-create hook replay behavior', () => {
       await fs.mkdir(targetDir, { recursive: true })
       await fs.mkdir(nestedDir, { recursive: true })
       await addConfigValue(workspace, 'hook.post-create', 'pwd > hook-pwd')
-      const { runtime } = createTestRuntime(nestedDir)
+      const { context } = createTestExecutionContext(nestedDir)
 
-      await replayPostCreateHook(workspace, runtime, '../../../target')
+      await replayPostCreateHook(workspace, context, '../../../target')
 
       await expect(readTextFile(path.join(targetDir, 'hook-pwd'))).resolves.toBe(`${targetDir}\n`)
     })
@@ -87,58 +87,58 @@ describe('post-create hook replay behavior', () => {
 
 describe('post-create hook replay target and failure handling', () => {
   it('rejects a missing replay directory', async () => {
-    await withTempRepo(async ({ runtime, workspace }) => {
-      await expect(replayPostCreateHook(workspace, runtime, 'missing-dir')).rejects.toThrow(
+    await withTempRepo(async ({ context, workspace }) => {
+      await expect(replayPostCreateHook(workspace, context, 'missing-dir')).rejects.toThrow(
         new UserError('directory does not exist: missing-dir'),
       )
     })
   })
 
   it('rejects a file path as the replay target', async () => {
-    await withTempRepo(async ({ rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ rootPath, context, workspace }) => {
       const filePath = path.join(rootPath, 'file.txt')
       await writeTextFile(filePath, '')
 
-      await expect(replayPostCreateHook(workspace, runtime, filePath)).rejects.toThrow(
+      await expect(replayPostCreateHook(workspace, context, filePath)).rejects.toThrow(
         new UserError(`not a directory: ${filePath}`),
       )
     })
   })
 
   it('reports the exit code and command when a post-create hook fails', async () => {
-    await withTempRepo(async ({ rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ rootPath, context, workspace }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
       await addConfigValue(workspace, 'hook.post-create', 'exit 7')
 
-      await expect(replayPostCreateHook(workspace, runtime, targetDir)).rejects.toThrow(
+      await expect(replayPostCreateHook(workspace, context, targetDir)).rejects.toThrow(
         new UserError('post-create hook failed with exit code 7: exit 7'),
       )
     })
   })
 
   it('does not run subsequent post-create hooks after a failing command', async () => {
-    await withTempRepo(async ({ rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ rootPath, context, workspace }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
       await addConfigValue(workspace, 'hook.post-create', 'echo before > hook-order')
       await addConfigValue(workspace, 'hook.post-create', 'exit 7')
       await addConfigValue(workspace, 'hook.post-create', 'echo after >> hook-order')
 
-      await expect(replayPostCreateHook(workspace, runtime, targetDir)).rejects.toThrow(UserError)
+      await expect(replayPostCreateHook(workspace, context, targetDir)).rejects.toThrow(UserError)
 
       await expect(readTextFile(path.join(targetDir, 'hook-order'))).resolves.toBe('before\n')
     })
   })
 
   it('mirrors post-create hook stdout during replay before a failing command', async () => {
-    await withTempRepo(async ({ output, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ output, rootPath, context, workspace }) => {
       const targetDir = path.join(rootPath, 'target')
       await fs.mkdir(targetDir, { recursive: true })
       await addConfigValue(workspace, 'hook.post-create', 'echo before-stdout')
       await addConfigValue(workspace, 'hook.post-create', 'exit 7')
 
-      await expect(replayPostCreateHook(workspace, runtime, targetDir)).rejects.toThrow(UserError)
+      await expect(replayPostCreateHook(workspace, context, targetDir)).rejects.toThrow(UserError)
 
       expect(output.stdout).toContain('before-stdout')
     })

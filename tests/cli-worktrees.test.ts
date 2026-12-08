@@ -61,8 +61,8 @@ describe('CLI new command hook output', () => {
 
 describe('CLI ls and rm command wiring', () => {
   it('outputs repository worktree branches for ls', async () => {
-    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
-      await createWorktree(workspace, runtime, 'alpha')
+    await withTempRepo(async ({ repoPath, context, workspace }) => {
+      await createWorktree(workspace, context, 'alpha')
 
       const result = await invokeCLI(['ls'], repoPath)
 
@@ -73,8 +73,8 @@ describe('CLI ls and rm command wiring', () => {
   })
 
   it('formats rm output when keeping the branch', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
-      await createWorktree(workspace, runtime, 'alpha')
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
+      await createWorktree(workspace, context, 'alpha')
 
       const result = await invokeCLI(['rm', 'alpha'], repoPath)
 
@@ -84,8 +84,8 @@ describe('CLI ls and rm command wiring', () => {
   })
 
   it('formats rm output when deleting the branch with -B', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
-      await createWorktree(workspace, runtime, 'beta')
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
+      await createWorktree(workspace, context, 'beta')
 
       const result = await invokeCLI(['rm', '-B', 'beta'], repoPath)
 
@@ -95,8 +95,8 @@ describe('CLI ls and rm command wiring', () => {
   })
 
   it('forwards -B on rm to delete the branch', async () => {
-    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
-      await createWorktree(workspace, runtime, 'beta')
+    await withTempRepo(async ({ repoPath, context, workspace }) => {
+      await createWorktree(workspace, context, 'beta')
 
       const result = await invokeCLI(['rm', '-B', 'beta'], repoPath)
 
@@ -106,8 +106,8 @@ describe('CLI ls and rm command wiring', () => {
   })
 
   it('forwards --force on rm to remove a dirty worktree', async () => {
-    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
-      const alphaPath = await createWorktree(workspace, runtime, 'alpha')
+    await withTempRepo(async ({ repoPath, context, workspace }) => {
+      const alphaPath = await createWorktree(workspace, context, 'alpha')
       await writeTextFile(path.join(alphaPath, 'dirty.txt'), 'dirty\n')
 
       const result = await invokeCLI(['rm', '--force', 'alpha'], repoPath)

@@ -5,19 +5,19 @@ import { describe, expect, it } from 'vitest'
 
 import { addConfigValue } from '../src/config.js'
 import { UserError } from '../src/errors.js'
-import { replayCopyHook } from '../src/hooks.js'
+import { replayCopyFilesHook } from '../src/hooks.js'
 import { readTextFile, withTempRepo, writeTextFile } from './helpers.js'
 
 describe('copy files hook intermediate source symlink preservation', () => {
   it('recreates an intermediate source symlink when its target directory already exists in the target', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'real-dir', 'a.txt'), 'fresh\n')
       await fs.symlink('real-dir', path.join(repoPath, 'linked-dir'))
       await writeTextFile(path.join(targetRoot, 'real-dir', 'existing.txt'), 'kept\n')
       await addConfigValue(workspace, 'copy.include', 'linked-dir/a.txt')
 
-      await replayCopyHook(workspace, runtime, targetRoot)
+      await replayCopyFilesHook(workspace, context, targetRoot)
 
       const targetLink = path.join(targetRoot, 'linked-dir')
       expect((await fs.lstat(targetLink)).isSymbolicLink()).toBe(true)
@@ -28,7 +28,7 @@ describe('copy files hook intermediate source symlink preservation', () => {
   })
 
   it('copies non-symlink-crossing files before symlink-crossing entries regardless of order', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'z-real', 'first.txt'), 'first\n')
       await writeTextFile(path.join(repoPath, 'z-real', 'second.txt'), 'second\n')
@@ -37,7 +37,7 @@ describe('copy files hook intermediate source symlink preservation', () => {
       await addConfigValue(workspace, 'copy.include', 'a-linked/first.txt')
       await addConfigValue(workspace, 'copy.include', 'z-real/second.txt')
 
-      await replayCopyHook(workspace, runtime, targetRoot)
+      await replayCopyFilesHook(workspace, context, targetRoot)
 
       await expect(fs.readlink(path.join(targetRoot, 'a-linked'))).resolves.toBe('z-real')
       await expect(readTextFile(path.join(targetRoot, 'z-real', 'first.txt'))).resolves.toBe('first\n')
@@ -46,7 +46,7 @@ describe('copy files hook intermediate source symlink preservation', () => {
   })
 
   it('copies both a matched directory symlink and a separately matched child path through it', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'real-dir', 'a.txt'), 'fresh\n')
       await fs.symlink('real-dir', path.join(repoPath, 'linked-dir'))
@@ -54,7 +54,7 @@ describe('copy files hook intermediate source symlink preservation', () => {
       await addConfigValue(workspace, 'copy.include', 'linked-dir')
       await addConfigValue(workspace, 'copy.include', 'linked-dir/a.txt')
 
-      await replayCopyHook(workspace, runtime, targetRoot)
+      await replayCopyFilesHook(workspace, context, targetRoot)
 
       await expect(fs.readlink(path.join(targetRoot, 'linked-dir'))).resolves.toBe('real-dir')
       await expect(readTextFile(path.join(targetRoot, 'real-dir', 'a.txt'))).resolves.toBe('fresh\n')
@@ -62,7 +62,7 @@ describe('copy files hook intermediate source symlink preservation', () => {
   })
 
   it('copies a matched child behind a symlink inside an also-matched real directory', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'real-dir', 'a.txt'), 'fresh\n')
       await fs.mkdir(path.join(repoPath, 'bundle'), { recursive: true })
@@ -71,7 +71,7 @@ describe('copy files hook intermediate source symlink preservation', () => {
       await addConfigValue(workspace, 'copy.include', 'bundle')
       await addConfigValue(workspace, 'copy.include', 'bundle/linked-dir/a.txt')
 
-      await replayCopyHook(workspace, runtime, targetRoot)
+      await replayCopyFilesHook(workspace, context, targetRoot)
 
       await expect(fs.readlink(path.join(targetRoot, 'bundle', 'linked-dir'))).resolves.toBe('../real-dir')
       await expect(readTextFile(path.join(targetRoot, 'real-dir', 'a.txt'))).resolves.toBe('fresh\n')
@@ -81,7 +81,7 @@ describe('copy files hook intermediate source symlink preservation', () => {
 
 describe('copy files hook intermediate source symlink replacement and nesting', () => {
   it('replaces an existing target directory at an intermediate source symlink', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'real-dir', 'a.txt'), 'fresh\n')
       await fs.symlink('real-dir', path.join(repoPath, 'linked-dir'))
@@ -89,7 +89,7 @@ describe('copy files hook intermediate source symlink replacement and nesting', 
       await writeTextFile(path.join(targetRoot, 'linked-dir', 'stale.txt'), 'stale\n')
       await addConfigValue(workspace, 'copy.include', 'linked-dir/a.txt')
 
-      await replayCopyHook(workspace, runtime, targetRoot)
+      await replayCopyFilesHook(workspace, context, targetRoot)
 
       const targetLink = path.join(targetRoot, 'linked-dir')
       expect((await fs.lstat(targetLink)).isSymbolicLink()).toBe(true)
@@ -99,7 +99,7 @@ describe('copy files hook intermediate source symlink replacement and nesting', 
   })
 
   it('copies multiple matched entries through a shared intermediate source symlink', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'real-dir', 'a.txt'), 'a\n')
       await writeTextFile(path.join(repoPath, 'real-dir', 'b.txt'), 'b\n')
@@ -107,7 +107,7 @@ describe('copy files hook intermediate source symlink replacement and nesting', 
       await fs.mkdir(path.join(targetRoot, 'real-dir'), { recursive: true })
       await addConfigValue(workspace, 'copy.include', 'linked-dir/*')
 
-      await replayCopyHook(workspace, runtime, targetRoot)
+      await replayCopyFilesHook(workspace, context, targetRoot)
 
       await expect(fs.readlink(path.join(targetRoot, 'linked-dir'))).resolves.toBe('real-dir')
       await expect(readTextFile(path.join(targetRoot, 'real-dir', 'a.txt'))).resolves.toBe('a\n')
@@ -116,14 +116,14 @@ describe('copy files hook intermediate source symlink replacement and nesting', 
   })
 
   it('prunes nested descendants under a real subdirectory matched through a source symlink', async () => {
-    await withTempRepo(async ({ output, repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ output, repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'real-dir', 'sub', 'a.txt'), 'a\n')
       await fs.symlink('real-dir', path.join(repoPath, 'linked-dir'))
       await fs.mkdir(path.join(targetRoot, 'real-dir'), { recursive: true })
       await addConfigValue(workspace, 'copy.include', 'linked-dir/**')
 
-      await replayCopyHook(workspace, runtime, targetRoot)
+      await replayCopyFilesHook(workspace, context, targetRoot)
 
       await expect(readTextFile(path.join(targetRoot, 'real-dir', 'sub', 'a.txt'))).resolves.toBe('a\n')
       expect(output.stdout).toBe(`Copying files\nCopied 1 file to ${targetRoot}\n`)
@@ -131,7 +131,7 @@ describe('copy files hook intermediate source symlink replacement and nesting', 
   })
 
   it('creates missing real parent directories before recreating a nested intermediate source symlink', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'real-dir', 'a.txt'), 'fresh\n')
       await fs.mkdir(path.join(repoPath, 'parent'), { recursive: true })
@@ -139,7 +139,7 @@ describe('copy files hook intermediate source symlink replacement and nesting', 
       await fs.mkdir(path.join(targetRoot, 'real-dir'), { recursive: true })
       await addConfigValue(workspace, 'copy.include', 'parent/linked-dir/a.txt')
 
-      await replayCopyHook(workspace, runtime, targetRoot)
+      await replayCopyFilesHook(workspace, context, targetRoot)
 
       await expect(fs.readlink(path.join(targetRoot, 'parent', 'linked-dir'))).resolves.toBe('../real-dir')
       await expect(readTextFile(path.join(targetRoot, 'real-dir', 'a.txt'))).resolves.toBe('fresh\n')
@@ -149,7 +149,7 @@ describe('copy files hook intermediate source symlink replacement and nesting', 
 
 describe('copy files hook chained intermediate symlinks and counts', () => {
   it('recreates chained intermediate source symlinks', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'real-a', 'real-b', 'c.txt'), 'deep\n')
       await fs.symlink('real-a', path.join(repoPath, 'link-a'))
@@ -157,7 +157,7 @@ describe('copy files hook chained intermediate symlinks and counts', () => {
       await fs.mkdir(path.join(targetRoot, 'real-a', 'real-b'), { recursive: true })
       await addConfigValue(workspace, 'copy.include', 'link-a/link-b/c.txt')
 
-      await replayCopyHook(workspace, runtime, targetRoot)
+      await replayCopyFilesHook(workspace, context, targetRoot)
 
       await expect(fs.readlink(path.join(targetRoot, 'link-a'))).resolves.toBe('real-a')
       await expect(fs.readlink(path.join(targetRoot, 'real-a', 'link-b'))).resolves.toBe('real-b')
@@ -166,28 +166,28 @@ describe('copy files hook chained intermediate symlinks and counts', () => {
   })
 
   it('creates missing real subdirectories beneath an intermediate source symlink', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'real-dir', 'sub', 'c.txt'), 'deep\n')
       await fs.symlink('real-dir', path.join(repoPath, 'linked-dir'))
       await fs.mkdir(path.join(targetRoot, 'real-dir'), { recursive: true })
       await addConfigValue(workspace, 'copy.include', 'linked-dir/sub/c.txt')
 
-      await replayCopyHook(workspace, runtime, targetRoot)
+      await replayCopyFilesHook(workspace, context, targetRoot)
 
       await expect(readTextFile(path.join(targetRoot, 'real-dir', 'sub', 'c.txt'))).resolves.toBe('deep\n')
     })
   })
 
   it('excludes recreated intermediate parent symlinks from the completion summary count', async () => {
-    await withTempRepo(async ({ output, repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ output, repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'real-dir', 'a.txt'), 'a\n')
       await fs.symlink('real-dir', path.join(repoPath, 'linked-dir'))
       await fs.mkdir(path.join(targetRoot, 'real-dir'), { recursive: true })
       await addConfigValue(workspace, 'copy.include', 'linked-dir/a.txt')
 
-      await replayCopyHook(workspace, runtime, targetRoot)
+      await replayCopyFilesHook(workspace, context, targetRoot)
 
       expect(output.stdout).toBe(`Copying files\nCopied 1 file to ${targetRoot}\n`)
     })
@@ -196,26 +196,26 @@ describe('copy files hook chained intermediate symlinks and counts', () => {
 
 describe('copy files hook missing intermediate symlink targets', () => {
   it('fails with a descriptive user error when an intermediate source symlink target does not exist in the target', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'real-dir', 'a.txt'), 'fresh\n')
       await fs.symlink('real-dir', path.join(repoPath, 'linked-dir'))
       await fs.mkdir(targetRoot, { recursive: true })
       await addConfigValue(workspace, 'copy.include', 'linked-dir/a.txt')
 
-      await expectMissingTargetDirectoryError(replayCopyHook(workspace, runtime, targetRoot))
+      await expectMissingTargetDirectoryError(replayCopyFilesHook(workspace, context, targetRoot))
     })
   })
 
   it('fails with a descriptive user error when an intermediate source symlink resolves to a regular file in the target', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
       const targetRoot = path.join(rootPath, 'target')
       await writeTextFile(path.join(repoPath, 'real-dir', 'a.txt'), 'fresh\n')
       await fs.symlink('real-dir', path.join(repoPath, 'linked-dir'))
       await writeTextFile(path.join(targetRoot, 'real-dir'), 'not-a-directory\n')
       await addConfigValue(workspace, 'copy.include', 'linked-dir/a.txt')
 
-      await expectMissingTargetDirectoryError(replayCopyHook(workspace, runtime, targetRoot))
+      await expectMissingTargetDirectoryError(replayCopyFilesHook(workspace, context, targetRoot))
     })
   })
 })

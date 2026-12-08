@@ -15,13 +15,13 @@ const SIGNAL_EXIT_CODES = {
 } satisfies Record<CleanupSignal, number>
 
 const tempPathsToClean = new Map<string, OutputWriter>()
-let tempPathCleanupHooksInstalled = false
+let tempPathCleanupHandlersRegistered = false
 
 interface OutputWriter {
   write(chunk: string): unknown
 }
 
-interface CommandRuntimeOptions {
+interface ExecutionContextOptions {
   cwd?: string
   stderr?: OutputWriter
   stdout?: OutputWriter
@@ -45,7 +45,7 @@ interface RunCommandOptions {
   stdout?: OutputWriter
 }
 
-export interface CommandRuntime {
+export interface ExecutionContext {
   readonly cwd: string
   ensureCWDOutside(worktreePath: string): Promise<void>
   runBash(command: string, cwd: string): Promise<CommandResult>
@@ -61,7 +61,7 @@ export interface RepositoryWorkspace {
   runGit(args: string[], options?: RunGitOptions): Promise<CommandResult>
 }
 
-export function createCommandRuntime(options: CommandRuntimeOptions = {}): CommandRuntime {
+export function createExecutionContext(options: ExecutionContextOptions = {}): ExecutionContext {
   const cwd = options.cwd ?? process.cwd()
   const stderr = options.stderr ?? process.stderr
   const stdout = options.stdout ?? process.stdout
@@ -217,7 +217,7 @@ async function withTempDirectory<T>(
 ): Promise<T> {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), prefix))
   tempPathsToClean.set(directory, stderr)
-  installTempPathCleanupHooks()
+  registerTempPathCleanupHandlers()
 
   try {
     return await callback(directory)
@@ -226,17 +226,17 @@ async function withTempDirectory<T>(
       await fs.rm(directory, { force: true, recursive: true })
     } finally {
       tempPathsToClean.delete(directory)
-      maybeRemoveTempPathCleanupHooks()
+      maybeUnregisterTempPathCleanupHandlers()
     }
   }
 }
 
-function installTempPathCleanupHooks() {
-  if (tempPathCleanupHooksInstalled) {
+function registerTempPathCleanupHandlers() {
+  if (tempPathCleanupHandlersRegistered) {
     return
   }
 
-  tempPathCleanupHooksInstalled = true
+  tempPathCleanupHandlersRegistered = true
   process.on('exit', cleanupRegisteredTempPathsSync)
 
   for (const signal of TEMP_PATH_CLEANUP_SIGNALS) {
@@ -263,7 +263,7 @@ function cleanupRegisteredTempPathsSync() {
     }
   }
 
-  maybeRemoveTempPathCleanupHooks()
+  maybeUnregisterTempPathCleanupHandlers()
 }
 
 function formatTempPathCleanupError(error: unknown) {
@@ -274,12 +274,12 @@ function formatTempPathCleanupError(error: unknown) {
   return String(error)
 }
 
-function maybeRemoveTempPathCleanupHooks() {
-  if (!tempPathCleanupHooksInstalled || tempPathsToClean.size > 0) {
+function maybeUnregisterTempPathCleanupHandlers() {
+  if (!tempPathCleanupHandlersRegistered || tempPathsToClean.size > 0) {
     return
   }
 
-  tempPathCleanupHooksInstalled = false
+  tempPathCleanupHandlersRegistered = false
   process.off('exit', cleanupRegisteredTempPathsSync)
 
   for (const signal of TEMP_PATH_CLEANUP_SIGNALS) {
