@@ -6,7 +6,7 @@ import {
   addConfigValue,
   getConfigValues,
   readRepositoryConfig,
-  removeConfigValue,
+  unsetConfigValue,
   setConfigValue,
 } from '../src/config.js'
 import { UserError } from '../src/errors.js'
@@ -93,7 +93,7 @@ describe('repository configuration read and write', () => {
   it('unsets a single-valued configuration property', async () => {
     await withTempRepo(async ({ workspace }) => {
       await setConfigValue(workspace, 'worktrees.dir', '../trees')
-      await removeConfigValue(workspace, 'worktrees.dir')
+      await unsetConfigValue(workspace, 'worktrees.dir')
 
       await expect(getConfigValues(workspace, 'worktrees.dir')).rejects.toThrow(
         new UserError('configuration property is not set: wth.worktrees.dir'),
@@ -105,7 +105,7 @@ describe('repository configuration read and write', () => {
     await withTempRepo(async ({ workspace }) => {
       await addConfigValue(workspace, 'reviewers', 'alice')
       await addConfigValue(workspace, 'reviewers', 'bob')
-      await removeConfigValue(workspace, 'reviewers')
+      await unsetConfigValue(workspace, 'reviewers')
 
       await expect(getConfigValues(workspace, 'reviewers')).rejects.toThrow(
         new UserError('configuration property is not set: wth.reviewers'),
@@ -123,7 +123,7 @@ describe('repository configuration read and write', () => {
 
   it('fails to unset a configuration property that is not set', async () => {
     await withTempRepo(async ({ workspace }) => {
-      await expect(removeConfigValue(workspace, 'worktrees.dir')).rejects.toThrow(
+      await expect(unsetConfigValue(workspace, 'worktrees.dir')).rejects.toThrow(
         new UserError('configuration property is not set: wth.worktrees.dir'),
       )
     })
@@ -131,7 +131,7 @@ describe('repository configuration read and write', () => {
 
   it('fails to unset a configuration property with an invalid git key', async () => {
     await withTempRepo(async ({ workspace }) => {
-      await expect(removeConfigValue(workspace, 'invalid_key')).rejects.toThrow(
+      await expect(unsetConfigValue(workspace, 'invalid_key')).rejects.toThrow(
         new UserError('error: invalid key: wth.invalid_key'),
       )
     })
@@ -183,12 +183,12 @@ describe('repository configuration validation and error handling', () => {
     })
   })
 
-  it('removes duplicate entries on a single-valued property through removeConfigValue', async () => {
+  it('removes duplicate entries on a single-valued property through unsetConfigValue', async () => {
     await withTempRepo(async ({ workspace }) => {
       await workspace.runGit(['config', '--local', '--add', 'wth.worktrees.dir', '../trees-a'])
       await workspace.runGit(['config', '--local', '--add', 'wth.worktrees.dir', '../trees-b'])
 
-      await removeConfigValue(workspace, 'worktrees.dir')
+      await unsetConfigValue(workspace, 'worktrees.dir')
 
       await expect(getConfigValues(workspace, 'worktrees.dir')).rejects.toThrow(
         new UserError('configuration property is not set: wth.worktrees.dir'),

@@ -5,8 +5,8 @@ import { promisify } from 'node:util'
 
 import { runCLI } from '../src/cli.js'
 import {
-  type CommandRuntime,
-  createCommandRuntime,
+  createExecutionContext,
+  type ExecutionContext,
   type RepositoryWorkspace,
   resolveRepositoryWorkspace,
 } from '../src/runtime.js'
@@ -23,16 +23,16 @@ interface CapturedOutput {
   readonly stdout: string
 }
 
-interface TestRuntime {
+interface TestExecutionContext {
+  readonly context: ExecutionContext
   readonly output: CapturedOutput
-  readonly runtime: CommandRuntime
 }
 
 interface TempRepo {
+  readonly context: ExecutionContext
   readonly output: CapturedOutput
   readonly repoPath: string
   readonly rootPath: string
-  readonly runtime: CommandRuntime
   readonly workspace: RepositoryWorkspace
 }
 
@@ -47,9 +47,9 @@ export async function withTempRepo<T>(callback: (repo: TempRepo) => Promise<T>) 
     await commitFile(repoPath, 'README.md', 'initial\n', 'init')
 
     const workspace = await resolveRepositoryWorkspace(repoPath)
-    const testRuntime = createTestRuntime(repoPath)
+    const testContext = createTestExecutionContext(repoPath)
 
-    return await callback({ ...testRuntime, repoPath, rootPath, workspace } satisfies TempRepo)
+    return await callback({ ...testContext, repoPath, rootPath, workspace } satisfies TempRepo)
   })
 }
 
@@ -67,8 +67,8 @@ export async function withTempDir<T>(callback: (rootPath: string) => Promise<T>)
 }
 
 export async function invokeCLI(argv: string[], cwd: string) {
-  const { output, runtime } = createTestRuntime(cwd)
-  const exitCode = await runCLI(argv, runtime)
+  const { context, output } = createTestExecutionContext(cwd)
+  const exitCode = await runCLI(argv, context)
 
   return {
     exitCode,
@@ -77,11 +77,11 @@ export async function invokeCLI(argv: string[], cwd: string) {
   } satisfies CLIResult
 }
 
-export function createTestRuntime(cwd: string) {
+export function createTestExecutionContext(cwd: string) {
   let stdout = ''
   let stderr = ''
 
-  const runtime = createCommandRuntime({
+  const context = createExecutionContext({
     cwd,
     stderr: {
       write(chunk) {
@@ -96,6 +96,7 @@ export function createTestRuntime(cwd: string) {
   })
 
   return {
+    context,
     output: {
       get stderr() {
         return stderr
@@ -104,8 +105,7 @@ export function createTestRuntime(cwd: string) {
         return stdout
       },
     },
-    runtime,
-  } satisfies TestRuntime
+  } satisfies TestExecutionContext
 }
 
 export async function branchExists(branch: string, cwd: string) {
@@ -119,10 +119,10 @@ export async function gitExitCode(args: string[], cwd: string) {
 
 export async function setupOverwrittenMergeHistory(
   workspace: RepositoryWorkspace,
-  runtime: CommandRuntime,
+  context: ExecutionContext,
   laterCommits: number,
 ) {
-  const featurePath = await createWorktree(workspace, runtime, 'feature')
+  const featurePath = await createWorktree(workspace, context, 'feature')
   await commitFile(featurePath, 'feature.txt', 'feature\n', 'feature')
   await commitFile(workspace.rootPath, 'feature.txt', 'feature\n', 'copied')
   await commitFile(workspace.rootPath, 'feature.txt', 'rewrite\n', 'rewrite')

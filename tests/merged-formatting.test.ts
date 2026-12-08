@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatMergedBranchStatuses } from '../src/merged.js'
+import { formatMergeClassifications } from '../src/merged.js'
 
 describe('merged branch formatting', () => {
   it('reports when there are no comparison branches', () => {
-    expect(formatMergedBranchStatuses([])).toBe('No other local branches to compare')
+    expect(formatMergeClassifications([])).toBe('No other local branches to compare')
   })
 
   it('annotates bounded partial-or-none classification', () => {
-    expect(formatMergedBranchStatuses([{ branch: 'main', kind: 'partial-or-none', searchLimit: 12 }])).toBe(
+    expect(formatMergeClassifications([{ branch: 'main', kind: 'partial-or-none', searchLimit: 12 }])).toBe(
       '\u001B[31mmain\u001B[0m  \u001B[31mpartial or none (within latest 12 commits)\u001B[0m',
     )
   })
 
-  it('formats aligned merged branch statuses with colors', () => {
-    const output = formatMergedBranchStatuses([
+  it('formats aligned merge classifications with colors', () => {
+    const output = formatMergeClassifications([
       { branch: 'main', kind: 'exact' },
       { branch: 'release', kind: 'merged-with-changes' },
       { branch: 'topic', kind: 'partial-or-none' },

@@ -4,26 +4,26 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { type RepositoryWorkspace, resolveRepositoryWorkspace } from '../src/runtime.js'
-import { createWorktree, listWorktrees, type WorktreeInfo } from '../src/worktrees.js'
+import { createWorktree, listWorktrees, type WorktreeEntry } from '../src/worktrees.js'
 import { git, withTempDir, withTempRepo } from './helpers.js'
 
-type WorktreeEntry = Pick<WorktreeInfo, 'branch' | 'path'>
+type WorktreeSummary = Pick<WorktreeEntry, 'branch' | 'path'>
 
 describe('worktree listing', () => {
   it('lists all worktrees for the repository', async () => {
-    await withTempRepo(async ({ repoPath, rootPath, runtime, workspace }) => {
-      await createWorktree(workspace, runtime, 'alpha')
-      await createWorktree(workspace, runtime, 'beta')
+    await withTempRepo(async ({ repoPath, rootPath, context, workspace }) => {
+      await createWorktree(workspace, context, 'alpha')
+      await createWorktree(workspace, context, 'beta')
 
       const worktrees = await listWorktrees(workspace)
 
       expect(
-        worktrees.map((worktree) => ({ branch: worktree.branch, path: worktree.path }) satisfies WorktreeEntry),
+        worktrees.map((worktree) => ({ branch: worktree.branch, path: worktree.path }) satisfies WorktreeSummary),
       ).toEqual([
         { branch: 'main', path: repoPath },
         { branch: 'alpha', path: path.join(rootPath, 'alpha') },
         { branch: 'beta', path: path.join(rootPath, 'beta') },
-      ] satisfies WorktreeEntry[])
+      ] satisfies WorktreeSummary[])
     })
   })
 
@@ -44,8 +44,8 @@ describe('worktree listing', () => {
   })
 
   it('marks locked worktrees', async () => {
-    await withTempRepo(async ({ repoPath, runtime, workspace }) => {
-      const alphaPath = await createWorktree(workspace, runtime, 'alpha')
+    await withTempRepo(async ({ repoPath, context, workspace }) => {
+      const alphaPath = await createWorktree(workspace, context, 'alpha')
       await git(['worktree', 'lock', alphaPath], repoPath)
 
       const worktrees = await listWorktrees(workspace)
@@ -56,8 +56,8 @@ describe('worktree listing', () => {
   })
 
   it('marks prunable worktrees when the worktree directory is missing', async () => {
-    await withTempRepo(async ({ runtime, workspace }) => {
-      const alphaPath = await createWorktree(workspace, runtime, 'alpha')
+    await withTempRepo(async ({ context, workspace }) => {
+      const alphaPath = await createWorktree(workspace, context, 'alpha')
       await fs.rm(alphaPath, { force: true, recursive: true })
 
       const worktrees = await listWorktrees(workspace)

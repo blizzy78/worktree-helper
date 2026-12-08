@@ -1,0 +1,5 @@
+# Separate ExecutionContext from RepositoryWorkspace
+
+Per-invocation state (`cwd`, `stdout`, `stderr`) and process-bound operations (`ensureCWDOutside`, stream-mirrored `runBash`, `withTempDirectory`) live on a standalone `ExecutionContext` capability handle rather than on `RepositoryWorkspace`. `RepositoryWorkspace` owns only repository state (`rootPath`) and repository-scoped operations (`runGit` running in `rootPath`, `ensureDisjointTarget`, `overlapsRoot`). Both are capability handles exposing behavior behind a seam, not passive parameter objects.
+
+Keeping these orthogonal concerns behind separate interfaces enforces interface segregation: repository-only modules (`config`, `listWorktrees`) depend solely on `RepositoryWorkspace`, `cli` owns resolved output streams before repository resolution, and `process.cwd()` and `process.std*` fallbacks stay confined to `createExecutionContext` (where test adapters inject captured output streams). Callers that need both accept `(workspace, context)` as peer parameters instead of folding `cwd` back into `RepositoryWorkspace` when `resolveRepositoryWorkspace(context.cwd)` runs or introducing a composite wrapper.

@@ -4,6 +4,7 @@
 
 - Preserve uppercase acronyms in multi-word identifiers (`ModelAPI`, `providerURL`); lowercase standalone acronyms (`url`).
 - Omit the enclosing type name from member names (`Model.id`, not `Model.modelID`).
+- Name parameter objects with the `*Options` suffix (and `options` variable name) regardless of how many fields are optional.
 - Write domain concepts with normal sentence capitalization in user-facing messages, errors, and logs.
 - Use `satisfies` on object literals whose type is not already contextually fixed.
 

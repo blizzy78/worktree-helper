@@ -5,7 +5,7 @@ import { readRepositoryConfig } from './config.js'
 import { UserError } from './errors.js'
 import { formatColumns } from './format-columns.js'
 import { runWorktreeInitialization } from './hooks.js'
-import type { CommandRuntime, RepositoryWorkspace } from './runtime.js'
+import type { ExecutionContext, RepositoryWorkspace } from './runtime.js'
 
 interface CreateWorktreeOptions {
   dir?: string
@@ -22,7 +22,7 @@ interface RemoveWorktreeOptions {
   force?: boolean
 }
 
-export interface WorktreeInfo {
+export interface WorktreeEntry {
   bare: boolean
   branch: string | null
   detached: boolean
@@ -39,7 +39,7 @@ export interface RemoveWorktreeResult {
 
 export async function createWorktree(
   workspace: RepositoryWorkspace,
-  runtime: CommandRuntime,
+  context: ExecutionContext,
   branch: string,
   options: CreateWorktreeOptions = {},
 ) {
@@ -67,7 +67,7 @@ export async function createWorktree(
 
   await workspace.runGit(args)
 
-  await runWorktreeInitialization(runtime, {
+  await runWorktreeInitialization(context, {
     config,
     sourceRoot: workspace.rootPath,
     targetRoot: targetPath,
@@ -76,11 +76,11 @@ export async function createWorktree(
   return targetPath
 }
 
-export async function initWorktree(workspace: RepositoryWorkspace, runtime: CommandRuntime, fromBranches: string[]) {
+export async function initWorktree(workspace: RepositoryWorkspace, context: ExecutionContext, fromBranches: string[]) {
   const config = await readRepositoryConfig(workspace)
-  const sourceWorktree = await resolveInitSourceWorktree(workspace, runtime, fromBranches)
+  const sourceWorktree = await resolveInitSourceWorktree(workspace, context, fromBranches)
 
-  await runWorktreeInitialization(runtime, {
+  await runWorktreeInitialization(context, {
     config,
     sourceRoot: sourceWorktree.path,
     targetRoot: workspace.rootPath,
@@ -91,7 +91,7 @@ export async function initWorktree(workspace: RepositoryWorkspace, runtime: Comm
 
 export async function removeWorktree(
   workspace: RepositoryWorkspace,
-  runtime: CommandRuntime,
+  context: ExecutionContext,
   branch: string,
   options: RemoveWorktreeOptions = {},
 ) {
@@ -113,7 +113,7 @@ export async function removeWorktree(
     throw new UserError('cannot remove the main worktree')
   }
 
-  await runtime.ensureCWDOutside(target.path)
+  await context.ensureCWDOutside(target.path)
 
   const args = ['worktree', 'remove']
 
@@ -140,7 +140,7 @@ export async function listWorktrees(workspace: RepositoryWorkspace) {
   return parseWorktreeList(result.stdout)
 }
 
-export function formatWorktreeList(worktrees: WorktreeInfo[]) {
+export function formatWorktreeList(worktrees: WorktreeEntry[]) {
   return formatColumns(
     worktrees.map((worktree) => {
       const flags = [
@@ -195,7 +195,7 @@ async function ensureLocalBranchExists(workspace: RepositoryWorkspace, branch: s
 
 async function resolveInitSourceWorktree(
   workspace: RepositoryWorkspace,
-  runtime: CommandRuntime,
+  context: ExecutionContext,
   fromBranches: string[],
 ) {
   const currentBranch = await getCurrentBranch(workspace)
@@ -204,7 +204,7 @@ async function resolveInitSourceWorktree(
 
   for (const candidateBranch of candidateBranches) {
     if (currentBranch !== null && candidateBranch === currentBranch) {
-      runtime.stderr.write(`warning: skipping branch ${candidateBranch}: it is the current worktree branch\n`)
+      context.stderr.write(`warning: skipping branch ${candidateBranch}: it is the current worktree branch\n`)
       continue
     }
 
@@ -215,7 +215,7 @@ async function resolveInitSourceWorktree(
     }
 
     if (await workspace.overlapsRoot(candidateWorktree.path)) {
-      runtime.stderr.write(
+      context.stderr.write(
         `warning: skipping branch ${candidateBranch}: worktree path overlaps the current worktree root: ${candidateWorktree.path}\n`,
       )
       continue
@@ -276,8 +276,8 @@ async function deleteBranch(workspace: RepositoryWorkspace, branch: string, forc
 }
 
 function parseWorktreeList(output: string) {
-  const worktrees: WorktreeInfo[] = []
-  let current: WorktreeInfo | null = null
+  const worktrees: WorktreeEntry[] = []
+  let current: WorktreeEntry | null = null
 
   for (const entry of output.split('\0')) {
     if (entry.length === 0) {
